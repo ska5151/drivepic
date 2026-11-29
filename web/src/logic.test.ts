@@ -3,6 +3,7 @@ import { t } from './strings'
 import { addDays, addMonths, daysBetween, monthRange } from './lib/dates'
 import { eventDays, holidaysByDay, plainText, repeatFrom, type CalendarEvent } from './lib/calendar'
 import { parseExif, upscaleThumb } from './lib/drive'
+import { grantTargets, resourceChanged } from './lib/groupLogic'
 import { birthdaysIn, dDayText, gridDays, layoutWeek, ownerOf } from './lib/scheduleLogic'
 
 const at = (day: string, h = 0, m = 0) => { const d = new Date(`${day}T00:00:00`); d.setHours(h, m); return d.getTime() }
@@ -99,5 +100,24 @@ describe('Drive', () => {
   it('EXIF 촬영 시각', () => {
     expect(parseExif('2026:11:29 13:05:00')).toBe(new Date(2026, 10, 29, 13, 5, 0).getTime())
     expect(parseExif('0000:00:00 00:00:00')).toBeUndefined()
+  })
+})
+
+describe('그룹 저장: 앨범 · 캘린더 권한 대상', () => {
+  const all = ['a@x.com', 'b@x.com', 'new@x.com']
+  it('그대로 두고 멤버만 추가 → 새 멤버에게만', () => {
+    const changed = resourceChanged({ kind: 'Existing', id: 'f1' }, 'f1')
+    expect(changed).toBe(false)
+    expect(grantTargets(changed, all, ['new@x.com'])).toEqual(['new@x.com'])
+  })
+  it('다른 폴더 · 캘린더로 바꿈 → 멤버 모두에게', () => {
+    expect(grantTargets(resourceChanged({ kind: 'Existing', id: 'f2' }, 'f1'), all, [])).toEqual(all)
+  })
+  it('없던 그룹에 새로 만들기 → 바뀐 것(멤버 모두에게)', () => {
+    expect(resourceChanged({ kind: 'New' }, undefined)).toBe(true)
+    expect(grantTargets(resourceChanged({ kind: 'New' }, undefined), all, [])).toEqual(all)
+  })
+  it('있던 것을 새로 만들기로 바꿈 → 바뀐 것', () => {
+    expect(resourceChanged({ kind: 'New' }, 'f1')).toBe(true)
   })
 })

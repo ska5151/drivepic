@@ -6,6 +6,7 @@ import {
 } from '../lib/calendar'
 import { hasCalendarScope, requestCalendarConsent, useAuth } from '../lib/auth'
 import { t } from '../strings'
+import { grantTargets, resourceChanged } from '../lib/groupLogic'
 import { toast } from '../components/pm'
 import { others, refreshGroups, showGroupError, useGroups, type Album, type Group, type GroupCalendar } from './groups'
 
@@ -226,14 +227,14 @@ export async function saveGroup(e: EditorInput): Promise<boolean> {
     return false
   }
   const problems: string[] = []
-  const albumChanged = (e.album.kind === 'Existing' ? e.album.id : undefined) !== before?.album?.id
-  // 앨범을 바꾸면 모든 멤버에게, 그대로면 새로 넣은 멤버에게만
-  await applyAlbum(groupId, name, e.album, before?.album, albumChanged ? e.emails : change.added, change.removed, problems)
+  // 앨범을 바꾸거나 새로 만들면 모든 멤버에게, 그대로면 새로 넣은 멤버에게만
+  const albumChanged = resourceChanged(e.album, before?.album?.id)
+  await applyAlbum(groupId, name, e.album, before?.album, grantTargets(albumChanged, e.emails, change.added), change.removed, problems)
   toast(problems.length ? t('group_saved_with_problems', problems.join(' · ')) : t('group_saved', name))
   await refreshGroups(true)
-  const calendarChanged = (e.calendar.kind === 'Existing' ? e.calendar.id : undefined) !== before?.calendar?.id
+  const calendarChanged = resourceChanged(e.calendar, before?.calendar?.id)
   if (calendarChanged || change.added.length || change.removed.length) {
-    await requireCalendar(() => applyCalendar(groupId, name, e.calendar, before?.calendar, calendarChanged ? e.emails : change.added, change.removed))
+    await requireCalendar(() => applyCalendar(groupId, name, e.calendar, before?.calendar, grantTargets(calendarChanged, e.emails, change.added), change.removed))
     await refreshGroups(true)
   }
   return true
