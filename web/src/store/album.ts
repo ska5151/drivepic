@@ -1,0 +1,694 @@
+import { create } from 'zustand'
+import * as drive from '../lib/drive'
+import type { Folder, FolderPreview, FolderRef, Media, MediaOrder } from '../lib/drive'
+import { dayKey } from '../lib/dates'
+import { t } from '../strings'
+import { toast } from '../components/pm'
+import { selectedGroup, useGroups } from './groups'
+
+/**
+ * 앨범 탭 상태(예전 GalleryViewModel 의 그룹 앨범 부분).
+ * 웹은 늘 고른 그룹의 앨범(공유 폴더 · 공유 드라이브) 안에서만 움직입니다: crumbs[0] = 앨범(공간 홈).
+ */
+
+export type Crumb = { id: string; driveId?: string; name: string }
+export type FolderSort = 'Name' | 'Recent' | 'Count'
+export type MediaType = 'All' | 'Photo' | 'Video'
+export type Prefs = { gridColumns: number; folderSort: FolderSort; mediaOrder: MediaOrder }
+export type Caps = drive.Capabilities
+
+type Content = { folders: Folder[]; media: Media[]; next?: string; loading: boolean; loadingMore: boolean; error: unknown | null; loaded: boolean }
+
+const PREFS_KEY = 'uribom.prefs'
+const HIGHLIGHT_LIMIT = 20
+
+function readPrefs(): Prefs {
+  try {
+    const p = JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}') as Partial<Prefs>
+    return { gridColumns: Math.min(4, Math.max(2, p.gridColumns ?? 2)), folderSort: p.folderSort ?? 'Name', mediaOrder: p.mediaOrder ?? 'NewestFirst' }
+  } catch {
+    return { gridColumns: 2, folderSort: 'Name', mediaOrder: 'NewestFirst' }
+  }
+}
+
+type AlbumState = {
+  /** 지금 앨범(고른 그룹의 앨범). 없으면 null. */
+  rootId: string | null
+  crumbs: Crumb[]
+  allMedia: boolean
+  map: boolean
+  mapPlaceIds: string[] | null
+  dayFilter: string | null
+  selectedUploader: string | null
+  mediaType: MediaType
+  contents: Record<string, Content>
+  previews: Record<string, FolderPreview>
+  /** 앨범 전체 사진 · 동영상(하위 폴더 포함). 최근 추억 · 지도 · 날짜별 보기에 씁니다. */
+  spaceMedia: Media[]
+  spaceLoading: boolean
+  spaceLoaded: boolean
+  /** 앨범이 내 Drive 에서 보이는지(공유가 아직 반영되지 않았으면 false). null 이면 확인 중. */
+  albumVisible: boolean | null
+  prefs: Prefs
+  selectionMode: boolean
+  selected: string[]
+  folderSelectionMode: boolean
+  selectedFolders: string[]
+  capabilities: Record<string, Caps>
+  /** 댓글 단 사진(앨범 목록에 없어서 따로 받은 것). */
+  extraMedia: Record<string, Media>
+  transfer: Transfer | null
+  refreshing: boolean
+}
+
+export type Transfer = { kind: 'Add' | 'Save' | 'Copy' | 'Move'; total: number; done: number; fraction: number; targetName: string; toDrive: boolean }
+
+export const useAlbum = create<AlbumState>(() => ({
+  rootId: null,
+  crumbs: [],
+  allMedia: false,
+  map: false,
+  mapPlaceIds: null,
+  dayFilter: null,
+  selectedUploader: null,
+  mediaType: 'All',
+  contents: {},
+  previews: {},
+  spaceMedia: [],
+  spaceLoading: false,
+  spaceLoaded: false,
+  albumVisible: null,
+  prefs: readPrefs(),
+  selectionMode: false,
+  selected: [],
+  folderSelectionMode: false,
+  selectedFolders: [],
+  capabilities: {},
+  extraMedia: {},
+  transfer: null,
+  refreshing: false,
+}))
+
+const get = () => useAlbum.getState()
+const set = useAlbum.setState
+
+// region 파생 값
+
+export const current = (s = get()): Crumb | undefined => s.crumbs[s.crumbs.length - 1]
+export const rootRef = (s = get()): FolderRef | null => (s.crumbs[0] ? { id: s.crumbs[0].id, driveId: s.crumbs[0].driveId } : null)
+export const isSpaceHome = (s = get()) => s.crumbs.length === 1 && !s.allMedia && !s.map
+export const isFolderDetail = (s = get()) => s.crumbs.length > 1 || s.allMedia || (s.map && !!s.mapPlaceIds)
+export const anySelection = (s = get()) => s.selectionMode || s.folderSelectionMode
+export const canNavigateUp = (s = get()) => s.crumbs.length > 1 || s.allMedia || s.map
+
+/** 이름 정렬: "IMG_2" 가 "IMG_10" 보다 앞. */
+const collator = new Intl.Collator('ko', { numeric: true, sensitivity: 'base' })
+
+export function sortFolders(folders: Folder[], sort: FolderSort, previews: Record<string, FolderPreview>): Folder[] {
+  const list = [...folders]
+  if (sort === 'Name') list.sort((a, b) => collator.compare(a.name, b.name))
+  else if (sort === 'Recent') list.sort((a, b) => (b.modifiedTime ?? 0) - (a.modifiedTime ?? 0))
+  else list.sort((a, b) => (previews[b.id]?.mediaCount ?? -1) - (previews[a.id]?.mediaCount ?? -1))
+  return list
+}
+
+/** 지금 화면에 보여 줄 폴더 · 사진(필터 · 정렬 반영). */
+export function view(s = get()) {
+  const cur = current(s)
+  const content = cur ? s.contents[cur.id] : undefined
+  const fromSpace = s.allMedia || s.map
+  const base: Media[] = fromSpace ? s.spaceMedia : content?.media ?? []
+  const placeIds = s.map && s.mapPlaceIds ? new Set(s.mapPlaceIds) : null
+  const uploader = s.map ? null : s.selectedUploader
+  const day = s.allMedia ? s.dayFilter : null
+  const visible = base
+    .filter((m) => !placeIds || placeIds.has(m.id))
+    .filter((m) => !day || (m.createdTime !== undefined && dayKey(new Date(m.createdTime)) === day))
+    .filter((m) => !uploader || m.uploaderEmail === uploader)
+  const type = s.map && !placeIds ? 'All' : s.mediaType
+  const media = visible
+    .filter((m) => type === 'All' || (type === 'Photo' ? !m.isVideo : m.isVideo))
+    .sort((a, b) => (s.prefs.mediaOrder === 'NewestFirst' ? (b.createdTime ?? 0) - (a.createdTime ?? 0) : (a.createdTime ?? 0) - (b.createdTime ?? 0)))
+  const folders = fromSpace ? [] : sortFolders(content?.folders ?? [], s.prefs.folderSort, s.previews)
+  const highlights = [...s.spaceMedia]
+    .filter((m) => !uploader || m.uploaderEmail === uploader)
+    .sort((a, b) => (b.createdTime ?? 0) - (a.createdTime ?? 0))
+    .slice(0, HIGHLIGHT_LIMIT)
+  return {
+    folders,
+    media,
+    highlights,
+    photoTotal: visible.filter((m) => !m.isVideo).length,
+    videoTotal: visible.filter((m) => m.isVideo).length,
+    loading: fromSpace ? !s.spaceLoaded && s.spaceMedia.length === 0 : !content || (content.loading && !content.loaded),
+    error: fromSpace ? null : content?.error ?? null,
+    canLoadMore: !fromSpace && !!content?.next,
+    loadingMore: !fromSpace && !!content?.loadingMore,
+  }
+}
+
+/** 올린 사람 목록(앨범 전체 + 지금 화면). */
+export function uploaders(s = get()): { key: string; name: string; photo?: string }[] {
+  const cur = current(s)
+  const all = [...s.spaceMedia, ...(cur ? s.contents[cur.id]?.media ?? [] : [])]
+  const seen = new Map<string, { key: string; name: string; photo?: string }>()
+  all.forEach((m) => {
+    if (m.uploaderEmail && !seen.has(m.uploaderEmail)) seen.set(m.uploaderEmail, { key: m.uploaderEmail, name: m.uploaderName ?? m.uploaderEmail.split('@')[0], photo: m.uploaderPhoto })
+  })
+  return [...seen.values()]
+}
+
+/** 찍은 날(yyyy-MM-dd) → 그날 사진(찍은 순). 일정 달력이 씁니다. */
+export function dayMedia(s = get()): Map<string, Media[]> {
+  const out = new Map<string, Media[]>()
+  ;[...s.spaceMedia].filter((m) => m.createdTime !== undefined).sort((a, b) => a.createdTime! - b.createdTime!).forEach((m) => {
+    const k = dayKey(new Date(m.createdTime!))
+    out.set(k, [...(out.get(k) ?? []), m])
+  })
+  return out
+}
+
+/** 지도: 찍은 곳 수와 대표 사진. */
+export function mapSummary(s = get()) {
+  const geo = s.spaceMedia.filter((m) => m.lat !== undefined && m.lng !== undefined)
+  const places = new Set(geo.map((m) => `${Math.round(m.lat! * 100)},${Math.round(m.lng! * 100)}`))
+  const cover = geo.filter((m) => !m.isVideo).sort((a, b) => (b.createdTime ?? 0) - (a.createdTime ?? 0))[0]
+  return { placeCount: places.size, cover }
+}
+
+export function mediaById(id: string, s = get()): Media | undefined {
+  return s.spaceMedia.find((m) => m.id === id) ?? s.extraMedia[id] ?? Object.values(s.contents).flatMap((c) => c.media).find((m) => m.id === id)
+}
+
+// endregion
+
+// region 앨범 열기 · 불러오기
+
+let spaceAbort: AbortController | null = null
+
+/** 고른 그룹이 바뀌면 그 그룹 앨범으로 처음부터 엽니다. */
+export async function syncAlbum() {
+  const g = selectedGroup()
+  const album = g?.album
+  if (!album) {
+    spaceAbort?.abort()
+    return set({ rootId: null, crumbs: [], spaceMedia: [], spaceLoaded: false, albumVisible: null })
+  }
+  if (get().rootId === album.id) return
+  spaceAbort?.abort()
+  clearSelection()
+  set({
+    rootId: album.id, crumbs: [{ id: album.id, driveId: album.driveId, name: album.name }], allMedia: false, map: false, mapPlaceIds: null,
+    dayFilter: null, selectedUploader: null, mediaType: 'All', contents: {}, spaceMedia: [], spaceLoaded: false, albumVisible: null, extraMedia: {},
+  })
+  const folder = await drive.getFolder(album.id)
+  if (get().rootId !== album.id) return
+  set({ albumVisible: !!folder })
+  if (!folder) return
+  if (folder.name && folder.name !== album.name) set((s) => ({ crumbs: [{ ...s.crumbs[0], name: folder.name }, ...s.crumbs.slice(1)] }))
+  loadCurrent()
+  loadSpace()
+}
+
+/** 앨범이 아직 안 보일 때 "새로 고침". */
+export async function recheckAlbum() {
+  set({ rootId: null })
+  await syncAlbum()
+}
+
+export async function loadSpace() {
+  const root = rootRef()
+  if (!root) return
+  spaceAbort?.abort()
+  const abort = new AbortController()
+  spaceAbort = abort
+  set({ spaceLoading: true })
+  try {
+    const all = await drive.collectMedia(root, (partial) => { if (!abort.signal.aborted) set({ spaceMedia: partial }) }, abort.signal)
+    if (!abort.signal.aborted) set({ spaceMedia: all, spaceLoaded: true, spaceLoading: false })
+  } catch {
+    if (!abort.signal.aborted) set({ spaceLoaded: true, spaceLoading: false })
+  }
+}
+
+function setContent(id: string, patch: Partial<Content>) {
+  set((s) => {
+    const prev = s.contents[id] ?? { folders: [], media: [], loading: false, loadingMore: false, error: null, loaded: false }
+    return { contents: { ...s.contents, [id]: { ...prev, ...patch } } }
+  })
+}
+
+/** 지금 폴더를 불러옵니다(이미 있으면 [force] 일 때만). */
+export async function loadCurrent(force = false) {
+  const cur = current()
+  if (!cur) return
+  const c = get().contents[cur.id]
+  if (c?.loaded && !force) return
+  setContent(cur.id, { loading: true, error: null })
+  try {
+    const r = await drive.listChildren({ id: cur.id, driveId: cur.driveId }, get().prefs.mediaOrder)
+    setContent(cur.id, { folders: r.folders, media: r.media, next: r.next, loading: false, loaded: true, error: null })
+    r.folders.forEach((f) => loadPreview(f, force))
+  } catch (e) {
+    setContent(cur.id, { loading: false, error: e })
+  }
+}
+
+export async function loadMore() {
+  const cur = current()
+  if (!cur) return
+  const c = get().contents[cur.id]
+  if (!c?.next || c.loadingMore || c.loading) return
+  setContent(cur.id, { loadingMore: true })
+  try {
+    const r = await drive.listChildren({ id: cur.id, driveId: cur.driveId }, get().prefs.mediaOrder, c.next)
+    const before = get().contents[cur.id]
+    const ids = new Set(before.media.map((m) => m.id))
+    const fids = new Set(before.folders.map((f) => f.id))
+    setContent(cur.id, {
+      folders: [...before.folders, ...r.folders.filter((f) => !fids.has(f.id))],
+      media: [...before.media, ...r.media.filter((m) => !ids.has(m.id))],
+      next: r.next,
+      loadingMore: false,
+    })
+    r.folders.forEach((f) => loadPreview(f))
+  } catch (e) {
+    setContent(cur.id, { loadingMore: false, error: e })
+  }
+}
+
+function loadPreview(f: Folder, force = false) {
+  if (!force && get().previews[f.id]) return
+  drive.folderPreview({ id: f.id, driveId: f.driveId }, force).then((p) => set((s) => ({ previews: { ...s.previews, [f.id]: p } })), () => undefined)
+}
+
+/**
+ * 당겨서 새로 고침([includeSpace] · 위 로딩 표시) · 작업 뒤 다시 받기([quiet]).
+ * 앨범 전체 목록(최근 추억 · 지도 · 날짜별)은 폴더가 많으면 요청이 많아, 사진이 늘어나는 작업(올리기 · 복사) 뒤에만 다시 모읍니다.
+ */
+export async function refresh(includeSpace = true, quiet = false) {
+  if (!quiet) set({ refreshing: true })
+  drive.invalidatePreview()
+  await loadCurrent(true)
+  if (!quiet) set({ refreshing: false })
+  if (includeSpace) loadSpace()
+}
+
+// endregion
+
+// region 이동(폴더 · 전체 미디어 · 지도 · 날짜)
+
+function nav(patch: Partial<AlbumState>) {
+  clearSelection()
+  set(patch)
+  if (!patch.allMedia && !patch.map) loadCurrent()
+  document.getElementById('album-scroll')?.scrollTo({ top: 0 })
+}
+
+export function openFolder(f: Folder) {
+  if (get().folderSelectionMode) return toggleFolder(f.id)
+  const s = get()
+  if (current(s)?.id === f.id && !s.allMedia && !s.map) return
+  nav({ crumbs: [...s.crumbs, { id: f.id, driveId: f.driveId ?? s.crumbs[0]?.driveId, name: f.name }], allMedia: false, map: false, mapPlaceIds: null })
+}
+
+/** 경로 알약 [index](0 = 공간 홈). */
+export function openCrumb(index: number) {
+  const s = get()
+  if (index < 0 || index >= s.crumbs.length) return
+  if (index === s.crumbs.length - 1 && !s.allMedia && !s.map) return
+  nav({ crumbs: s.crumbs.slice(0, index + 1), allMedia: false, map: false, mapPlaceIds: null, dayFilter: null })
+}
+
+export function goHome() {
+  const s = get()
+  if (isSpaceHome(s)) return document.getElementById('album-scroll')?.scrollTo({ top: 0, behavior: 'smooth' })
+  nav({ crumbs: s.crumbs.slice(0, 1), allMedia: false, map: false, mapPlaceIds: null, dayFilter: null })
+}
+
+export function openAllMedia() {
+  const s = get()
+  if (s.dayFilter && s.allMedia) return set({ dayFilter: null, selectionMode: false, selected: [] })
+  if (s.allMedia && s.crumbs.length === 1) return
+  nav({ crumbs: s.crumbs.slice(0, 1), allMedia: true, map: false, mapPlaceIds: null })
+}
+
+export function openMap() {
+  nav({ crumbs: get().crumbs.slice(0, 1), allMedia: false, map: true, mapPlaceIds: null })
+}
+
+export function openMapPlace(ids: string[]) {
+  if (!ids.length) return
+  clearSelection()
+  set({ mapPlaceIds: ids, mediaType: 'All' })
+}
+
+export function closeMapPlace() {
+  clearSelection()
+  set({ mapPlaceIds: null })
+}
+
+/** 일정 탭 "그날의 사진 모두 보기": 전체 미디어를 그날 것만. */
+export function openDay(day: string) {
+  nav({ crumbs: get().crumbs.slice(0, 1), allMedia: true, map: false, mapPlaceIds: null, dayFilter: day, selectedUploader: null, mediaType: 'All' })
+}
+
+export function closeDay() {
+  nav({ dayFilter: null, allMedia: false, map: false, crumbs: get().crumbs.slice(0, 1) })
+}
+
+/** 뒤로: 위치 그리드 → 지도, 전체 미디어 · 지도 → 홈, 폴더 → 상위 폴더. */
+export function navigateUp() {
+  const s = get()
+  if (s.map && s.mapPlaceIds) return closeMapPlace()
+  if (s.allMedia || s.map) return nav({ allMedia: false, map: false, dayFilter: null, crumbs: s.crumbs.slice(0, 1) })
+  if (s.crumbs.length <= 1) return
+  nav({ crumbs: s.crumbs.slice(0, -1) })
+}
+
+export function setUploader(key: string | null) {
+  set((s) => ({ selectedUploader: s.selectedUploader === key ? null : key }))
+}
+
+export function setMediaType(type: MediaType) {
+  set({ mediaType: type })
+}
+
+export function setPrefs(patch: Partial<Prefs>) {
+  const reload = patch.mediaOrder && patch.mediaOrder !== get().prefs.mediaOrder
+  const prefs = { ...get().prefs, ...patch }
+  prefs.gridColumns = Math.min(4, Math.max(2, prefs.gridColumns))
+  localStorage.setItem(PREFS_KEY, JSON.stringify(prefs))
+  set({ prefs })
+  if (reload) loadCurrent(true)
+}
+
+// endregion
+
+// region 선택
+
+export function longPressMedia(m: Media) {
+  set((s) => ({ selectionMode: true, selected: s.selected.includes(m.id) ? s.selected : [...s.selected, m.id], folderSelectionMode: false, selectedFolders: [] }))
+}
+
+export function toggleMedia(m: Media) {
+  set((s) => {
+    const next = s.selected.includes(m.id) ? s.selected.filter((x) => x !== m.id) : [...s.selected, m.id]
+    return { selected: next, selectionMode: next.length > 0 }
+  })
+}
+
+export function toggleSelectionMode() {
+  set((s) => (s.selectionMode ? { selectionMode: false, selected: [] } : { selectionMode: true, folderSelectionMode: false, selectedFolders: [] }))
+}
+
+export function selectGroupOf(items: Media[]) {
+  set((s) => {
+    const ids = items.map((m) => m.id)
+    const all = ids.every((id) => s.selected.includes(id))
+    const next = all ? s.selected.filter((x) => !ids.includes(x)) : [...new Set([...s.selected, ...ids])]
+    return { selected: next, selectionMode: next.length > 0 }
+  })
+}
+
+export function selectAll() {
+  const s = get()
+  const v = view(s)
+  if (s.folderSelectionMode) {
+    const all = v.folders.map((f) => f.id)
+    set({ selectedFolders: all.every((id) => s.selectedFolders.includes(id)) ? [] : all })
+  } else {
+    const all = v.media.map((m) => m.id)
+    set({ selected: all.every((id) => s.selected.includes(id)) ? [] : all })
+  }
+}
+
+export function longPressFolder(f: Folder) {
+  set((s) => ({ folderSelectionMode: true, selectedFolders: s.selectedFolders.includes(f.id) ? s.selectedFolders : [...s.selectedFolders, f.id], selectionMode: false, selected: [] }))
+  loadCapabilities(f.id)
+}
+
+function toggleFolder(id: string) {
+  set((s) => ({ selectedFolders: s.selectedFolders.includes(id) ? s.selectedFolders.filter((x) => x !== id) : [...s.selectedFolders, id] }))
+}
+
+export function clearSelection() {
+  set({ selectionMode: false, selected: [], folderSelectionMode: false, selectedFolders: [] })
+}
+
+export function loadCapabilities(id: string) {
+  if (get().capabilities[id]) return
+  drive.capabilitiesOf(id).then((c) => set((s) => ({ capabilities: { ...s.capabilities, [id]: c } })), () => undefined)
+}
+
+// endregion
+
+// region 작업(삭제 · 이름 · 새 폴더 · 이동 · 복사 · 저장 · 올리기)
+
+let transferAbort: AbortController | null = null
+
+function showError(e: unknown) {
+  toast(drive.driveErrorMessage(e))
+}
+
+async function op(run: () => Promise<void>, done: () => void) {
+  try {
+    await run()
+    clearSelection()
+    done()
+  } catch (e) {
+    showError(e)
+  }
+  refresh(false, true)
+}
+
+export async function deleteMedia(items: Media[], after?: () => void) {
+  if (!items.length) return
+  await op(async () => { for (const m of items) await drive.deleteFile(m.id) }, () => {
+    set((s) => ({ spaceMedia: s.spaceMedia.filter((m) => !items.some((x) => x.id === m.id)) }))
+    after?.()
+    toast(t('gallery_view_model_005', t('gallery_view_model_004', items.length)))
+  })
+}
+
+export async function deleteFolders(folders: Folder[]) {
+  if (!folders.length) return
+  const label = folders.length === 1 ? `'${folders[0].name}'` : t('gallery_view_model_009', folders.length)
+  await op(async () => { for (const f of folders) await drive.deleteFile(f.id) }, () => toast(t('gallery_view_model_005', label)))
+}
+
+export function extensionOf(name: string) {
+  const i = name.lastIndexOf('.')
+  return i > 0 ? name.slice(i) : ''
+}
+
+export function baseNameOf(name: string) {
+  const ext = extensionOf(name)
+  return ext ? name.slice(0, -ext.length) : name
+}
+
+export async function renameMedia(m: Media, base: string) {
+  const b = base.trim()
+  if (!b) return toast(t('gallery_view_model_011'))
+  const name = b + extensionOf(m.name)
+  if (name === m.name) return
+  await op(() => drive.renameFile(m.id, name), () => {
+    set((s) => ({ spaceMedia: s.spaceMedia.map((x) => (x.id === m.id ? { ...x, name } : x)) }))
+    toast(t('gallery_view_model_012', name))
+  })
+}
+
+export async function renameFolder(f: Folder, raw: string) {
+  const name = raw.trim()
+  if (!name) return toast(t('gallery_view_model_013'))
+  if (name === f.name) return clearSelection()
+  await op(() => drive.renameFile(f.id, name), () => {
+    set((s) => ({ crumbs: s.crumbs.map((c) => (c.id === f.id ? { ...c, name } : c)) }))
+    toast(t('gallery_view_model_015', name))
+  })
+}
+
+export async function createFolder(parent: FolderRef, parentName: string, raw: string): Promise<Folder | null> {
+  const name = raw.trim().replace(/[\\/:*?"<>|]/g, '_') || t('gallery_view_model_016')
+  try {
+    const f = await drive.createFolder(parent, name)
+    toast(t('gallery_view_model_018', parentName, name))
+    refresh(false, true)
+    return f
+  } catch (e) {
+    showError(e)
+    return null
+  }
+}
+
+export async function moveMedia(items: Media[], target: FolderRef, targetName: string) {
+  if (!items.length) return
+  if (items.every((m) => m.parentId === target.id)) return toast(t('gallery_view_model_022'))
+  const origins = Object.fromEntries(items.map((m) => [m.id, m.parentId]))
+  const setParents = (parentOf: (id: string) => string | undefined) =>
+    set((s) => ({ spaceMedia: s.spaceMedia.map((m) => (m.id in origins ? { ...m, parentId: parentOf(m.id) ?? m.parentId } : m)) }))
+  await op(async () => { for (const m of items) await drive.moveFile(m.id, m.parentId, target.id) }, () => {
+    setParents(() => target.id)
+    toast(t('transfer_service_012', items.length, targetName), t('gallery_view_model_007'), async () => {
+      try {
+        for (const m of items) if (origins[m.id]) await drive.moveFile(m.id, target.id, origins[m.id]!)
+        setParents((id) => origins[id])
+        toast(t('gallery_view_model_025'))
+      } catch (e) {
+        showError(e)
+      }
+      refresh(false, true)
+    })
+  })
+}
+
+export async function copyMedia(items: Media[], target: FolderRef, targetName: string) {
+  if (!items.length) return
+  transferAbort = new AbortController()
+  const signal = transferAbort.signal
+  set({ transfer: { kind: 'Copy', total: items.length, done: 0, fraction: 0, targetName, toDrive: true } })
+  let done = 0
+  try {
+    for (const m of items) {
+      if (signal.aborted) break
+      await drive.copyFile(m.id, target.id)
+      done++
+      set({ transfer: { kind: 'Copy', total: items.length, done, fraction: done / items.length, targetName, toDrive: true } })
+    }
+    clearSelection()
+    toast(t('transfer_service_011', done, targetName))
+  } catch (e) {
+    showError(e)
+  } finally {
+    set({ transfer: null })
+    refresh(true, true)
+  }
+}
+
+export async function moveFolders(folders: Folder[], target: FolderRef, targetName: string) {
+  if (!folders.length) return
+  if (folders.some((f) => f.id === target.id)) return toast(t('gallery_view_model_027'))
+  if (folders.every((f) => f.parentId === target.id)) return toast(t('gallery_view_model_022'))
+  await op(async () => { for (const f of folders) await drive.moveFile(f.id, f.parentId, target.id) }, () => toast(t('gallery_view_model_028', folders.length, targetName)))
+}
+
+export function cancelTransfer() {
+  transferAbort?.abort()
+}
+
+/** 원본을 이 기기로 내려받습니다(브라우저 다운로드). */
+export async function saveToDevice(items: Media[]) {
+  if (!items.length) return
+  clearSelection()
+  transferAbort = new AbortController()
+  const signal = transferAbort.signal
+  let done = 0
+  set({ transfer: { kind: 'Save', total: items.length, done: 0, fraction: 0, targetName: t('web_downloads'), toDrive: false } })
+  try {
+    for (const m of items) {
+      if (signal.aborted) break
+      const blob = await drive.downloadBlob(m.id, signal)
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = m.name
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 10_000)
+      done++
+      set({ transfer: { kind: 'Save', total: items.length, done, fraction: done / items.length, targetName: t('web_downloads'), toDrive: false } })
+    }
+    toast(signal.aborted ? (done > 0 ? t('transfer_service_013', done) : t('transfer_service_014')) : t('web_saved_downloads', done))
+  } catch (e) {
+    if (!signal.aborted) showError(e)
+    else toast(done > 0 ? t('transfer_service_013', done) : t('transfer_service_014'))
+  } finally {
+    set({ transfer: null })
+  }
+}
+
+/** 다른 앱으로 보내기(휴대폰 공유 창). 지원하지 않는 브라우저면 링크 공유로 안내합니다. */
+export async function shareFiles(items: Media[]): Promise<boolean> {
+  if (!items.length) return false
+  const nav = navigator as Navigator & { canShare?: (d: ShareData) => boolean }
+  if (!nav.share) return false
+  toast(t('gallery_view_model_030'))
+  try {
+    const files = await Promise.all(items.map(async (m) => new File([await drive.downloadBlob(m.id)], m.name, { type: m.mimeType })))
+    if (nav.canShare && !nav.canShare({ files })) return false
+    await nav.share({ files })
+    return true
+  } catch (e) {
+    const name = (e as DOMException).name
+    // 큰 파일을 받는 사이 누른 동작이 만료되면 브라우저가 공유 창을 막습니다 → 사람에게 공유 창으로 안내
+    if (name === 'NotAllowedError' || name === 'TypeError') return false
+    if (name !== 'AbortError') showError(e)
+    return true
+  }
+}
+
+/** 파일 올리기(사진 추가 시트에서 고른 파일). */
+const EXT_TYPES: Record<string, string> = {
+  jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', heic: 'image/heic', heif: 'image/heif',
+  bmp: 'image/bmp', tif: 'image/tiff', tiff: 'image/tiff', dng: 'image/x-adobe-dng', avif: 'image/avif',
+  mp4: 'video/mp4', mov: 'video/quicktime', m4v: 'video/x-m4v', webm: 'video/webm', '3gp': 'video/3gpp', avi: 'video/x-msvideo', mkv: 'video/x-matroska',
+}
+
+/** 사진 · 동영상이면 형식이 붙은 파일, 아니면 null(브라우저가 형식을 모르면 확장자로 판단, 예: PC 의 HEIC). */
+function withMediaType(f: File): File | null {
+  if (f.type.startsWith('image/') || f.type.startsWith('video/')) return f
+  const type = EXT_TYPES[f.name.split('.').pop()?.toLowerCase() ?? '']
+  return type ? new File([f], f.name, { type, lastModified: f.lastModified }) : null
+}
+
+export async function uploadFiles(files: File[], target: FolderRef, targetName: string) {
+  const list = files.map(withMediaType).filter((f): f is File => !!f)
+  if (list.length < files.length) toast(t('web_upload_skipped', files.length - list.length))
+  if (!list.length) return
+  transferAbort = new AbortController()
+  const signal = transferAbort.signal
+  const total = list.length
+  const totalBytes = list.reduce((s, f) => s + f.size, 0) || 1
+  let doneBytes = 0
+  let done = 0
+  set({ transfer: { kind: 'Add', total, done: 0, fraction: 0, targetName, toDrive: true } })
+  try {
+    for (const f of list) {
+      if (signal.aborted) break
+      await drive.uploadFile(f, f.name, target, (frac) => {
+        set({ transfer: { kind: 'Add', total, done, fraction: (doneBytes + f.size * frac) / totalBytes, targetName, toDrive: true } })
+      }, signal)
+      doneBytes += f.size
+      done++
+    }
+    if (!signal.aborted) toast(t('gallery_view_model_044', targetName, done))
+    else toast(done > 0 ? t('transfer_service_013', done) : t('transfer_service_014'))
+  } catch (e) {
+    if (signal.aborted) toast(done > 0 ? t('transfer_service_013', done) : t('transfer_service_014'))
+    else showError(e)
+  } finally {
+    set({ transfer: null })
+    refresh(true, true)
+  }
+}
+
+/** 댓글 단 사진 중 앨범 목록에 없는 것을 Drive 에서 받아 둡니다. */
+export async function resolveMedia(ids: string[]) {
+  const missing = ids.filter((id) => !mediaById(id))
+  if (!missing.length) return
+  const found = await drive.mediaByIds(missing)
+  set((s) => ({ extraMedia: { ...s.extraMedia, ...Object.fromEntries(found.map((m) => [m.id, m])) } }))
+}
+
+// endregion
+
+// 고른 그룹 · 그룹 앨범이 바뀌면 앨범을 다시 엽니다.
+let lastAlbum: string | undefined
+useGroups.subscribe((s) => {
+  const id = (s.groups.find((g) => g.id === s.selectedId) ?? s.groups[0])?.album?.id
+  if (id !== lastAlbum) {
+    lastAlbum = id
+    syncAlbum()
+  }
+})

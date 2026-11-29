@@ -1,0 +1,36 @@
+# 운영체제 · 편집기
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
+*~
+
+# 웹 앱(web/)
+node_modules/
+dist/
+*.tsbuildinfo
+.vite/
+coverage/
+*.log
+npm-debug.log*
+
+# 설정 · 비밀값: web/.env.example 만 올리고 실제 값(.env.local 등)은 올리지 않습니다.
+.env
+.env.*
+!.env.example
+
+# 생성기 스크립트(Python) 캐시
+__pycache__/
+*.pyc
+
+# Supabase CLI
+/supabase/.env*
+/supabase/.temp/
+/supabase/.branches/
+
+# 서비스 계정 키 등(혹시 받아 둔 경우)
+*service-account*.json
+*-firebase-adminsdk-*.json
