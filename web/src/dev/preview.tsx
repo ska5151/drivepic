@@ -162,3 +162,7 @@ if (open === 'share') {
 
 // ?open=all: 앨범 홈의 "전체보기"
 if (open === 'all') setTimeout(() => import('../store/album').then((m) => m.openAllMedia()), 700)
+
+// ?group=g3: 이름이 긴 그룹을 고른 모습
+const pickGroup = new URLSearchParams(location.search).get('group')
+if (pickGroup) useGroups.setState({ selectedId: pickGroup })

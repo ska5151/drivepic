@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { C, EventMine, body, jua, memberTint } from '../theme'
 import { Icon, type IconName } from '../icons'
 import { t } from '../strings'
@@ -48,11 +48,8 @@ export function GroupBar() {
       >
         {group ? (
           <>
-            <MemberStack group={group} avatar={30} />
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <OneLine text={group.name} style={{ ...jua(15.5, 1.15), color: C.Cocoa }} />
-              <OneLine text={t('group_bar_members', group.members.length)} style={{ ...body(11, 1.2), color: C.CocoaHint }} />
-            </div>
+            <MemberStack group={group} avatar={28} max={3} more />
+            <GroupBarTitle name={group.name} members={group.members.length} />
             <Icon name="ChevronDown" size={18} color={C.MilkTeaText} />
           </>
         ) : (
@@ -77,8 +74,45 @@ export function GroupBar() {
   )
 }
 
-/** 그룹 멤버 프로필을 겹쳐 보여 줍니다(나 = 하늘, 다른 멤버 = 넣은 순서대로 색). */
-export function MemberStack({ group, avatar, max = 4 }: { group: Group; avatar: number; max?: number }) {
+/**
+ * 띠의 그룹 이름: 두 줄까지 보입니다. 한 줄에 들어가면 아래에 "멤버 N명"을, 두 줄로 넘어가면 그 줄을 숨겨
+ * 띠 높이(GROUP_BAR_HEIGHT)를 그대로 둡니다.
+ */
+function GroupBarTitle({ name, members }: { name: string; members: number }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [twoLines, setTwoLines] = useState(false)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    // 한 줄 높이(15px × 1.12)의 1.5배를 넘으면 두 줄로 넘어간 것
+    const check = () => setTwoLines(el.offsetHeight > 15 * 1.12 * 1.5)
+    check()
+    const ro = new ResizeObserver(check)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [name])
+  return (
+    <div style={{ flex: 1, minWidth: 0 }}>
+      <div
+        ref={ref}
+        title={name}
+        style={{
+          ...jua(15, 1.12), color: C.Cocoa, wordBreak: 'keep-all', overflowWrap: 'anywhere',
+          display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden',
+        }}
+      >
+        {name}
+      </div>
+      {!twoLines && <OneLine text={t('group_bar_members', members)} style={{ ...body(11, 1.2), color: C.CocoaHint }} />}
+    </div>
+  )
+}
+
+/**
+ * 그룹 멤버 프로필을 겹쳐 보여 줍니다(나 = 하늘, 다른 멤버 = 넣은 순서대로 색).
+ * [more] 면 [max] 명을 넘는 멤버 수를 끝에 "+N" 으로 보여 줍니다.
+ */
+export function MemberStack({ group, avatar, max = 4, more = false }: { group: Group; avatar: number; max?: number; more?: boolean }) {
   const me = useAuth((s) => s.email)
   useGroups((s) => s.photoOverride)
   useGroups((s) => s.groups)
@@ -86,8 +120,9 @@ export function MemberStack({ group, avatar, max = 4 }: { group: Group; avatar: 
   const ordered = [...group.members].sort((a, b) => (a.email === me ? 0 : 1) - (b.email === me ? 0 : 1))
   const shown = ordered.slice(0, max)
   const step = avatar * 0.62
+  const extra = more ? ordered.length - shown.length : 0
   return (
-    <div style={{ position: 'relative', width: avatar + step * Math.max(0, shown.length - 1), height: avatar, flex: 'none' }}>
+    <div style={{ position: 'relative', width: avatar + step * Math.max(0, shown.length - 1 + (extra > 0 ? 1 : 0)), height: avatar, flex: 'none' }}>
       {shown.map((m, i) => {
         const tint = m.email === me ? EventMine : memberTint(rest.findIndex((x) => x.email === m.email))
         return (
@@ -96,6 +131,16 @@ export function MemberStack({ group, avatar, max = 4 }: { group: Group; avatar: 
           </div>
         )
       })}
+      {extra > 0 && (
+        <div
+          style={{
+            position: 'absolute', left: step * shown.length, top: 0, width: avatar, height: avatar, borderRadius: '50%', background: C.Oat,
+            border: '1.5px solid #fff', display: 'flex', alignItems: 'center', justifyContent: 'center', ...jua(avatar * 0.4), color: C.MilkTeaText,
+          }}
+        >
+          +{extra}
+        </div>
+      )}
     </div>
   )
 }
