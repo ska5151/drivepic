@@ -19,6 +19,8 @@ export function thumbOf(m: Media, size = 600): string {
 
 export function Thumb({ media, size = 600, style }: { media: Media; size?: number; style?: CSSProperties }) {
   const [failed, setFailed] = useState(false)
+  // 썸네일 주소가 새로 바뀌면(기억해 둔 주소가 끝나 다시 받음) 원본 대신 새 썸네일을 다시 시도합니다.
+  useEffect(() => setFailed(false), [media.thumb])
   const src = failed || !media.thumb ? (media.isVideo ? '' : mediaUrl(media.id)) : thumbOf(media, size)
   if (!src) return <div style={{ width: '100%', height: '100%', background: C.MilkTeaSoft, ...style }} />
   return (

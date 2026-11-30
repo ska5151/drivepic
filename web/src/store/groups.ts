@@ -4,6 +4,7 @@ import { supabaseConfigured } from '../lib/config'
 import { mediaUrl } from '../lib/drive'
 import { EventMine, memberTint, type Tint } from '../theme'
 import { toast } from '../components/pm'
+import { readCache, writeCache } from '../lib/cache'
 
 /** 그룹 멤버 한 사람(나 포함). 앱에 로그인한 적이 없으면 [registered] 가 false 이고 이메일만 있습니다. */
 export type Member = {
@@ -171,19 +172,40 @@ export async function refreshGroups(force = false) {
     const st = await api.state()
     const groups = (st.groups ?? []).map(toGroup)
     const sel = useGroups.getState().selectedId
+    const me = st.me ? toMember(st.me) : null
     useGroups.setState({
-      me: st.me ? toMember(st.me) : null,
+      me,
       groups,
       selectedId: groups.some((g) => g.id === sel) ? sel : groups[0]?.id ?? null,
       loaded: true,
       loading: false,
       error: null,
     })
+    if (me) writeCache<GroupsCache>('groups.' + me.email, { me, groups })
   } catch (e) {
     useGroups.setState({ loading: false, error: e instanceof GroupException ? e.error : 'Unknown' })
   }
   if (selectedGroup()?.id !== before) clearSocial()
   loadMarks()
+}
+
+type GroupsCache = { me: Member; groups: Group[] }
+
+/**
+ * 앱을 열 때: 서버에서 받기 전에 지난번 그룹 상태를 먼저 보여 줍니다(그룹 앨범 · 캘린더를 바로 열 수 있게).
+ * 바로 뒤에 refreshGroups 가 서버 상태로 바꿉니다.
+ */
+export function hydrateGroups(email: string) {
+  if (useGroups.getState().loaded) return
+  const c = readCache<GroupsCache>('groups.' + email.toLowerCase())
+  if (!c) return
+  const sel = useGroups.getState().selectedId
+  useGroups.setState({
+    me: c.me,
+    groups: c.groups,
+    selectedId: c.groups.some((g) => g.id === sel) ? sel : c.groups[0]?.id ?? null,
+    loaded: true,
+  })
 }
 
 export function selectGroup(id: string) {

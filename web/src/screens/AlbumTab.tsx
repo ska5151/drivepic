@@ -26,6 +26,9 @@ type ViewerSource = 'grid' | 'highlights' | 'comments'
 
 const nextColumns = (c: number) => (c >= 4 ? 2 : c + 1)
 
+/** 사진 그리드를 한 번에 그리는 장 수(끝에 가까워지면 이만큼 더). */
+const RENDER_STEP = 150
+
 /** 앨범 머리 사진 수(예: 사진 1,234장 · 동영상 56개). 세는 중이면 null. */
 function albumStats(photos: number, videos: number, capped: boolean, loading: boolean): string | null {
   if (photos + videos === 0 && loading) return null
@@ -66,7 +69,8 @@ export function AlbumTab({ active, dayFromSchedule, onBackToSchedule }: { active
   const home = A.isSpaceHome(s)
   const detail = A.isFolderDetail(s)
   const anySel = A.anySelection(s)
-  const albumReady = !!group?.album && s.albumVisible === true
+  // 앨범이 보이는지 확인하는 동안에도(null) 기억해 둔 첫 화면 · 불러오는 중을 바로 보여 줍니다. 안 보이면(false) 안내 카드.
+  const albumReady = !!group?.album && s.albumVisible !== false
   const scrollRef = useRef<HTMLDivElement>(null)
 
   const [sortOpen, setSortOpen] = useState(false)
@@ -106,15 +110,24 @@ export function AlbumTab({ active, dayFromSchedule, onBackToSchedule }: { active
   useBack(fabOpen, () => setFabOpen(false))
   useBack(sortOpen, () => setSortOpen(false))
 
-  // 끝에 가까워지면 다음 페이지
+  // 사진이 많으면(전체 보기 등 수천 장) 처음 RENDER_STEP 장만 그리고, 끝에 가까워지면 더 그립니다.
+  // 그린 것을 다 보면 다음 페이지를 Drive 에서 받습니다. 보는 곳(폴더 · 전체 · 날짜 · 필터)이 바뀌면 처음부터.
+  const viewKey = [s.crumbs.map((c) => c.id).join('/'), s.allMedia, s.map, s.mapPlaceIds?.length, s.dayFilter, s.mediaType, s.selectedUploader].join('|')
+  const [limit, setLimit] = useState(RENDER_STEP)
+  useEffect(() => setLimit(RENDER_STEP), [viewKey])
+  const moreToDraw = v.media.length > limit
   const sentinel = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const el = sentinel.current
-    if (!el || !v.canLoadMore) return
-    const io = new IntersectionObserver((e) => { if (e[0].isIntersecting) A.loadMore() }, { root: scrollRef.current, rootMargin: '600px' })
+    if (!el || (!v.canLoadMore && !moreToDraw)) return
+    const io = new IntersectionObserver((e) => {
+      if (!e[0].isIntersecting) return
+      if (moreToDraw) setLimit((n) => n + RENDER_STEP)
+      else A.loadMore()
+    }, { root: scrollRef.current, rootMargin: '800px' })
     io.observe(el)
     return () => io.disconnect()
-  }, [v.canLoadMore, v.media.length, s.crumbs.length])
+  }, [v.canLoadMore, moreToDraw, v.media.length, limit, viewKey])
 
   const root = s.crumbs[0]
   const cur = A.current(s)
@@ -228,7 +241,14 @@ export function AlbumTab({ active, dayFromSchedule, onBackToSchedule }: { active
         />
       )
     }
-    const groups = dateGroups(v.media)
+    // 날짜 묶음 · 개수 · 묶음 전체 선택은 전체 사진으로, 그리기는 앞에서부터 limit 장까지만
+    const groups: [string, Media[], Media[]][] = []
+    let left = limit
+    for (const [label, items] of dateGroups(v.media)) {
+      if (left <= 0) break
+      groups.push([label, items, items.slice(0, left)])
+      left -= items.length
+    }
     return (
       <>
         {!s.allMedia && !s.map && (v.folders.length > 0 || home) && (
@@ -276,7 +296,7 @@ export function AlbumTab({ active, dayFromSchedule, onBackToSchedule }: { active
               onSelect={A.toggleSelectionMode}
               onColumns={() => A.setPrefs({ gridColumns: nextColumns(cols) })}
             />
-            {groups.map(([label, items], gi) => (
+            {groups.map(([label, items, drawn], gi) => (
               <div key={label + gi}>
                 <DateHeader
                   label={label}
@@ -287,7 +307,7 @@ export function AlbumTab({ active, dayFromSchedule, onBackToSchedule }: { active
                   top={gi === 0 ? 0 : 18}
                 />
                 <div style={{ display: 'grid', gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gap: mediaGap, padding: '0 16px', marginBottom: mediaGap }}>
-                  {items.map((m) => (
+                  {drawn.map((m) => (
                     <MediaTile
                       key={m.id}
                       media={m}
@@ -304,7 +324,7 @@ export function AlbumTab({ active, dayFromSchedule, onBackToSchedule }: { active
             ))}
           </>
         )}
-        {(v.loadingMore || v.canLoadMore) && <div ref={sentinel}><LoadMoreFooter /></div>}
+        {(v.loadingMore || v.canLoadMore || moreToDraw) && <div ref={sentinel}><LoadMoreFooter /></div>}
       </>
     )
   }

@@ -5,6 +5,8 @@ import { dayKey } from '../lib/dates'
 import { t } from '../strings'
 import { toast } from '../components/pm'
 import { selectedGroup, useGroups } from './groups'
+import { readCache, writeCache } from '../lib/cache'
+import { useAuth } from '../lib/auth'
 
 /**
  * 앨범 탭 상태(예전 GalleryViewModel 의 그룹 앨범 부분).
@@ -59,6 +61,8 @@ type AlbumState = {
   extraMedia: Record<string, Media>
   transfer: Transfer | null
   refreshing: boolean
+  /** 앨범 전체를 다 모으기 전까지 보여 줄 지난번 최근 추억(기억). */
+  cachedHighlights: Media[]
 }
 
 export type Transfer = { kind: 'Add' | 'Save' | 'Copy' | 'Move'; total: number; done: number; fraction: number; targetName: string; toDrive: boolean }
@@ -87,6 +91,7 @@ export const useAlbum = create<AlbumState>(() => ({
   extraMedia: {},
   transfer: null,
   refreshing: false,
+  cachedHighlights: [],
 }))
 
 const get = () => useAlbum.getState()
@@ -130,7 +135,7 @@ export function view(s = get()) {
     .filter((m) => type === 'All' || (type === 'Photo' ? !m.isVideo : m.isVideo))
     .sort((a, b) => (s.prefs.mediaOrder === 'NewestFirst' ? (b.createdTime ?? 0) - (a.createdTime ?? 0) : (a.createdTime ?? 0) - (b.createdTime ?? 0)))
   const folders = fromSpace ? [] : sortFolders(content?.folders ?? [], s.prefs.folderSort, s.previews)
-  const highlights = [...s.spaceMedia]
+  const highlights = [...(s.spaceMedia.length || s.spaceLoaded ? s.spaceMedia : s.cachedHighlights)]
     .filter((m) => !uploader || m.uploaderEmail === uploader)
     .sort((a, b) => (b.createdTime ?? 0) - (a.createdTime ?? 0))
     .slice(0, HIGHLIGHT_LIMIT)
@@ -197,18 +202,59 @@ export async function syncAlbum() {
   if (get().rootId === album.id) return
   spaceAbort?.abort()
   clearSelection()
+  // 지난번에 본 이 앨범의 첫 화면(폴더 · 사진 · 최근 추억)을 먼저 보여 주고 뒤에서 새로 받습니다.
+  const snap = readCache<AlbumSnapshot>(snapshotKey(album.id), SNAPSHOT_MAX_AGE)
   set({
-    rootId: album.id, crumbs: [{ id: album.id, driveId: album.driveId, name: album.name }], allMedia: false, map: false, mapPlaceIds: null,
-    dayFilter: null, selectedUploader: null, mediaType: 'All', contents: {}, spaceMedia: [], spaceLoaded: false, albumVisible: null, extraMedia: {},
+    rootId: album.id, crumbs: [{ id: album.id, driveId: album.driveId, name: snap?.name ?? album.name }], allMedia: false, map: false, mapPlaceIds: null,
+    dayFilter: null, selectedUploader: null, mediaType: 'All', spaceMedia: [], spaceLoaded: false, albumVisible: null, extraMedia: {},
+    contents: snap ? { [album.id]: { folders: snap.folders, media: snap.media, next: snap.next, loading: false, loadingMore: false, error: null, loaded: true } } : {},
+    previews: snap?.previews ?? {},
+    cachedHighlights: snap?.highlights ?? [],
   })
-  const folder = await drive.getFolder(album.id)
-  if (get().rootId !== album.id) return
-  set({ albumVisible: !!folder })
-  if (!folder) return
-  if (folder.name && folder.name !== album.name) set((s) => ({ crumbs: [{ ...s.crumbs[0], name: folder.name }, ...s.crumbs.slice(1)] }))
+  // 앨범이 보이는지 확인 · 폴더 목록 · 앨범 전체 훑기를 동시에 시작합니다(차례로 기다리지 않음).
+  const folderCheck = drive.getFolder(album.id)
   loadCurrent()
   loadSpace()
+  const folder = await folderCheck
+  if (get().rootId !== album.id) return
+  set({ albumVisible: !!folder })
+  if (!folder) return spaceAbort?.abort()
+  if (folder.name && folder.name !== get().crumbs[0]?.name) set((s) => ({ crumbs: [{ ...s.crumbs[0], name: folder.name }, ...s.crumbs.slice(1)] }))
 }
+
+// region 첫 화면 기억
+
+type AlbumSnapshot = {
+  name: string
+  folders: Folder[]
+  media: Media[]
+  next?: string
+  previews: Record<string, FolderPreview>
+  highlights: Media[]
+}
+
+/** Drive 썸네일 주소는 몇 시간 뒤 끝나므로 기억은 3시간까지만 씁니다. */
+const SNAPSHOT_MAX_AGE = 3 * 3_600_000
+const snapshotKey = (rootId: string) => `album.${useAuth.getState().email ?? ''}.${rootId}`
+
+/** 앨범 첫 화면(맨 위 폴더 내용 · 그 폴더 카드 미리보기 · 최근 추억)을 기억합니다. */
+function saveSnapshot() {
+  const s = get()
+  const root = s.crumbs[0]
+  const c = root && s.contents[root.id]
+  if (!root || !c?.loaded) return
+  const highlights = [...(s.spaceLoaded ? s.spaceMedia : s.cachedHighlights)].sort((a, b) => (b.createdTime ?? 0) - (a.createdTime ?? 0)).slice(0, HIGHLIGHT_LIMIT)
+  writeCache<AlbumSnapshot>(snapshotKey(root.id), {
+    name: root.name,
+    folders: c.folders,
+    media: c.media.slice(0, 60),
+    next: c.media.length > 60 ? undefined : c.next,
+    previews: Object.fromEntries(c.folders.map((f) => [f.id, s.previews[f.id]]).filter(([, p]) => !!p)),
+    highlights,
+  })
+}
+
+// endregion
 
 /** 앨범이 아직 안 보일 때 "새로 고침". */
 export async function recheckAlbum() {
@@ -224,8 +270,17 @@ export async function loadSpace() {
   spaceAbort = abort
   set({ spaceLoading: true })
   try {
-    const all = await drive.collectMedia(root, (partial) => { if (!abort.signal.aborted) set({ spaceMedia: partial }) }, abort.signal)
-    if (!abort.signal.aborted) set({ spaceMedia: all, spaceLoaded: true, spaceLoading: false })
+    // 모으는 중간 결과는 0.4초에 한 번만 화면에 넘깁니다(폴더가 많으면 수십 번 다시 그리는 것을 막음).
+    let last = 0
+    const all = await drive.collectMedia(root, (partial) => {
+      if (abort.signal.aborted || Date.now() - last < 400) return
+      last = Date.now()
+      set({ spaceMedia: partial })
+    }, abort.signal)
+    if (!abort.signal.aborted) {
+      set({ spaceMedia: all, spaceLoaded: true, spaceLoading: false })
+      saveSnapshot()
+    }
   } catch {
     if (!abort.signal.aborted) set({ spaceLoaded: true, spaceLoading: false })
   }
@@ -252,6 +307,7 @@ export async function loadCurrent(force = false) {
     const r = await drive.listChildren({ id: cur.id, driveId: cur.driveId }, get().prefs.mediaOrder)
     setContent(cur.id, { folders: r.folders, media: r.media, next: r.next, loading: false, loaded: true, error: null })
     r.folders.forEach((f) => loadPreview(f, force))
+    if (cur.id === get().rootId) saveSnapshot()
   } catch (e) {
     // 조용히 새로 받다 실패하면 받아 둔 내용을 그대로 둡니다.
     if (!quiet) setContent(cur.id, { loading: false, error: e })
@@ -289,7 +345,17 @@ function loadPreview(f: Folder, force = false) {
   const stale = (previewGenOf.get(f.id) ?? -1) < previewGen
   if (!force && !stale && get().previews[f.id]) return
   previewGenOf.set(f.id, previewGen)
-  drive.folderPreview({ id: f.id, driveId: f.driveId }, force || stale).then((p) => set((s) => ({ previews: { ...s.previews, [f.id]: p } })), () => undefined)
+  drive.folderPreview({ id: f.id, driveId: f.driveId }, force || stale).then((p) => {
+    set((s) => ({ previews: { ...s.previews, [f.id]: p } }))
+    scheduleSnapshot()
+  }, () => undefined)
+}
+
+/** 폴더 카드 미리보기가 하나씩 들어올 때마다 기억하지 않고, 1초 모아서 한 번 기억합니다. */
+let snapshotTimer: number | undefined
+function scheduleSnapshot() {
+  window.clearTimeout(snapshotTimer)
+  snapshotTimer = window.setTimeout(saveSnapshot, 1000)
 }
 
 /**

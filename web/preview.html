@@ -4,7 +4,22 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
     <meta name="theme-color" content="#FFFDF9" />
+    <meta name="description" content="Google 드라이브 폴더를 그룹 앨범으로 함께 보고, 그룹 일정을 나누는 앱" />
     <link rel="icon" type="image/png" href="/img/uribom_mark.png" />
+    <!-- 앱 설치(PWA) -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="우리봄" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <!-- 글꼴(Jua · Gowun Dodum, SIL OFL): Google Fonts 가 한글을 조각(woff2)으로 나눠 화면에 쓰인 글자 조각만 받습니다 -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gowun+Dodum&family=Jua&display=swap" />
+    <!-- 로그인 확인 · Drive 요청을 미리 연결 -->
+    <link rel="preconnect" href="https://www.googleapis.com" />
+    <link rel="preconnect" href="https://lh3.googleusercontent.com" />
     <title>우리봄 미리보기</title>
     <script src="https://accounts.google.com/gsi/client" async defer></script>
   </head>

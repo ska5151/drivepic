@@ -1,13 +1,4 @@
-@font-face {
-  font-family: 'Jua';
-  src: url('/fonts/jua_regular.ttf') format('truetype');
-  font-display: swap;
-}
-@font-face {
-  font-family: 'Gowun Dodum';
-  src: url('/fonts/gowun_dodum_regular.ttf') format('truetype');
-  font-display: swap;
-}
+/* 글꼴은 index.html 의 Google Fonts(Jua · Gowun Dodum)를 씁니다. */
 
 :root {
   --cream: #fffdf9;

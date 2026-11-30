@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { config } from './config'
+import { clearCache } from './cache'
 
 /**
  * Google 로그인(Google Identity Services 토큰 방식).
@@ -14,7 +15,8 @@ export const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive'
 export const CALENDAR_SCOPE = 'https://www.googleapis.com/auth/calendar'
 const SCOPES = `${DRIVE_SCOPE} ${CALENDAR_SCOPE}`
 
-type Session = { token: string; expiresAt: number; scope: string }
+/** [email]: 이 토큰이 누구 것인지 한 번 확인하면 함께 기억합니다(새로 고침 때 다시 묻지 않고 바로 화면을 엶). */
+type Session = { token: string; expiresAt: number; scope: string; email?: string }
 type Status = 'checking' | 'signedOut' | 'signedIn'
 export type AuthFailure = 'Denied' | 'Network' | 'Unknown'
 
@@ -91,7 +93,8 @@ async function request(interactive: boolean, scope = SCOPES): Promise<Session> {
         hint: localStorage.getItem(HINT_KEY) ?? undefined,
         callback: (r: GisTokenResponse) => {
           if (!r.access_token) return reject(new Error(r.error || 'denied'))
-          const s: Session = { token: r.access_token, expiresAt: Date.now() + (r.expires_in ?? 3600) * 1000 - 60_000, scope: r.scope ?? '' }
+          // 토큰만 새로 받은 경우(같은 계정) 확인해 둔 계정은 그대로 둡니다. 동의 창에서 계정을 고르면 그 뒤 다시 확인합니다.
+          const s: Session = { token: r.access_token, expiresAt: Date.now() + (r.expires_in ?? 3600) * 1000 - 60_000, scope: r.scope ?? '', email: interactive ? undefined : session?.email }
           saveSession(s)
           resolve(s)
         },
@@ -119,14 +122,22 @@ export async function restoreSession() {
   if (!config.googleClientId) return useAuth.setState({ status: 'signedOut' })
   const hinted = localStorage.getItem(HINT_KEY)
   if (session && session.expiresAt > Date.now()) {
+    // 같은 탭에서 새로 고침: 확인해 둔 계정이면 묻지 않고 바로 엽니다(토큰이 틀어졌으면 첫 요청이 401 → 새로 받음).
+    if (session.email) return useAuth.setState({ status: 'signedIn', email: session.email, expired: false })
     const email = await loadEmail(session.token).catch(() => null)
-    if (email) return useAuth.setState({ status: 'signedIn', email, expired: false })
+    if (email) {
+      saveSession({ ...session, email })
+      return useAuth.setState({ status: 'signedIn', email, expired: false })
+    }
   }
   if (hinted) {
     try {
       const s = await request(false)
       const email = await loadEmail(s.token)
-      if (email) return useAuth.setState({ status: 'signedIn', email, expired: false })
+      if (email) {
+        saveSession({ ...s, email })
+        return useAuth.setState({ status: 'signedIn', email, expired: false })
+      }
     } catch {
       // 조용히 받지 못하면 로그인 버튼을 보여 줍니다.
     }
@@ -141,6 +152,7 @@ export async function signIn() {
     const s = await request(true)
     const email = await loadEmail(s.token)
     if (!email) throw new Error('network')
+    saveSession({ ...s, email })
     localStorage.setItem(HINT_KEY, email)
     useAuth.setState({ status: 'signedIn', email, expired: false, busy: false })
   } catch (e) {
@@ -179,6 +191,7 @@ export function hasCalendarScope(): boolean {
 export function signOut() {
   const token = session?.token
   saveSession(null)
+  clearCache()
   localStorage.removeItem(HINT_KEY)
   if (token) gis().then((g) => g.accounts.oauth2.revoke(token)).catch(() => undefined)
   useAuth.setState({ status: 'signedOut', email: null, expired: false })

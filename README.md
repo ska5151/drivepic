@@ -103,7 +103,7 @@ Node 20 이상. 문구(`src/strings.gen.ts`)와 아이콘(`src/icons.gen.ts`)은
 
 ```
 web/
-  public/            글꼴(Jua · Gowun Dodum, SIL OFL) · 마스코트 · 로고
+  public/            마스코트 · 로고 · 앱 아이콘 · 서비스 워커(글꼴 Jua · Gowun Dodum 은 Google Fonts)
   scripts/           문구 · 아이콘 생성기와 원본
   src/
     lib/             auth(Google 로그인) · drive · calendar · supabase · dates · back(뒤로 가기) · scheduleLogic

@@ -155,3 +155,6 @@ if (open === 'share') {
   setTimeout(() => useAlbum.setState({ selectionMode: true, selected: ['m0'] }), 500)
   setTimeout(() => clickText('공유'), 900)
 }
+
+// ?open=all: 앨범 홈의 "전체보기"
+if (open === 'all') setTimeout(() => import('../store/album').then((m) => m.openAllMedia()), 700)

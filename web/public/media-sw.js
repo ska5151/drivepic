@@ -6,6 +6,10 @@
  */
 self.addEventListener('install', () => self.skipWaiting())
 self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()))
+// 강력 새로 고침(Ctrl+Shift+R)으로 연 페이지는 워커가 맡지 않으므로, 페이지가 부탁하면 바로 맡습니다.
+self.addEventListener('message', (event) => {
+  if (event.data === 'claim') event.waitUntil(self.clients.claim())
+})
 
 const PREFIX = '/__drive/'
 

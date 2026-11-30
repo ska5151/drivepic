@@ -10,7 +10,7 @@ import { AuthScreen } from './screens/AuthScreen'
 import { AlbumTab } from './screens/AlbumTab'
 import { ScheduleTab } from './screens/ScheduleTab'
 import { SettingsTab } from './screens/SettingsTab'
-import { refreshGroups, resetGroups, useGroups } from './store/groups'
+import { hydrateGroups, refreshGroups, resetGroups, useGroups } from './store/groups'
 import { goHome, openDay, recheckAlbum, refresh, useAlbum } from './store/album'
 import { goToday, loadMonth } from './store/schedule'
 
@@ -19,7 +19,12 @@ export function App() {
   const status = useAuth((a) => a.status)
   useEffect(() => { restoreSession() }, [])
   useEffect(() => {
-    if (status === 'signedIn') refreshGroups(true)
+    if (status === 'signedIn') {
+      // 지난번 그룹 상태를 먼저 보여 주고(앨범을 바로 열기 시작), 서버에서 새로 받습니다.
+      const email = useAuth.getState().email
+      if (email) hydrateGroups(email)
+      refreshGroups(true)
+    }
     if (status === 'signedOut') resetGroups()
   }, [status])
   // 다른 탭에서 돌아오면 그룹 상태(그룹에 넣어졌는지 등)를 확인합니다.
