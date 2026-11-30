@@ -113,3 +113,7 @@ if (open === 'delete') {
   setTimeout(() => clickText('가족 저녁'), 1100)
   setTimeout(() => clickText('삭제'), 1600)
 }
+
+// ?install=available|ios|installed: 설정의 앱 설치 칸 모양 보기
+const install = new URLSearchParams(location.search).get('install')
+if (install) import('../lib/install').then(({ useInstall }) => useInstall.setState({ state: install as 'available' }))

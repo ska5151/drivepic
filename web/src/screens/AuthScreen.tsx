@@ -2,6 +2,7 @@ import { C, body, jua } from '../theme'
 import { t } from '../strings'
 import { signIn, useAuth, type AuthFailure } from '../lib/auth'
 import { config } from '../lib/config'
+import { browserInfo } from '../lib/browser'
 import { BlossomLoader, GoogleBadge, UribomLogo } from '../components/pm'
 
 function failureText(f: AuthFailure): string {
@@ -20,7 +21,9 @@ function Blob({ size, color, style }: { size: number; color: string; style: Reac
 export function AuthScreen() {
   const { status, busy, error } = useAuth()
   const checking = status === 'checking'
-  const message = !config.googleClientId ? t('web_auth_not_configured') : error ? failureText(error) : t('auth_screen_001')
+  // 카카오톡 같은 앱 안 브라우저는 Google 이 로그인을 막아(disallowed_useragent) 다른 브라우저로 열도록 안내합니다.
+  const inApp = browserInfo().inApp
+  const message = !config.googleClientId ? t('web_auth_not_configured') : inApp ? t('web_inapp_login') : error ? failureText(error) : t('auth_screen_001')
   return (
     <div style={{ position: 'absolute', inset: 0, background: C.Ivory, overflow: 'hidden' }}>
       <Blob size={260} color={C.BlobPink} style={{ top: -90, right: -110 }} />
@@ -44,7 +47,7 @@ export function AuthScreen() {
           <div style={{ position: 'relative', display: 'flex', justifyContent: 'center' }}>
             <div
               style={{
-                ...jua(17, 1.45), color: error || !config.googleClientId ? C.DangerText : C.CocoaDark, textAlign: 'center', whiteSpace: 'pre-line',
+                ...jua(17, 1.45), color: error || inApp || !config.googleClientId ? C.DangerText : C.CocoaDark, textAlign: 'center', whiteSpace: 'pre-line',
                 borderRadius: 24, background: '#fff', border: `1.5px solid ${C.Sand}`, padding: '16px 20px', boxShadow: '0 4px 14px rgba(230,170,150,0.18)',
               }}
             >

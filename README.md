@@ -33,6 +33,16 @@ Node 20 이상. 문구(`src/strings.gen.ts`)와 아이콘(`src/icons.gen.ts`)은
 | `VITE_SUPABASE_ANON_KEY` | Supabase publishable(또는 anon) 키. `service_role` · secret 키는 넣지 마세요. |
 | `VITE_MAPS_API_KEY` | (선택) 지도 앨범 · 주소 찾기. 없으면 지도 앨범에 안내만 보입니다. |
 
+## 배포 · 브라우저 · 앱 설치
+
+- **https 로 배포**합니다(서비스 워커 · 앱 설치 · 브라우저 전환이 https 에서만 동작). `dist/` 를 정적 호스팅에 올리고, 모르는 주소는 `index.html` 로 돌려주게 설정합니다. 배포 주소를 OAuth 웹 클라이언트의 "승인된 JavaScript 원본"에 넣어 주세요.
+- **크롬 → 엣지 → 기본 브라우저**([`web/src/lib/browser.ts`](web/src/lib/browser.ts)): 배포 링크를 다른 브라우저로 열면 크롬으로, 크롬이 없으면 엣지로 넘깁니다. 둘 다 없으면 지금 브라우저에서 그대로 엽니다.
+  - Android: `intent://…` 로 크롬 → 엣지(앱이 없으면 브라우저가 대신 여는 주소로 돌아와 다음 단계).
+  - iPhone: `googlechromes://` → `microsoft-edge-https://` → 카카오톡 · 라인 안이면 Safari 로. 앱이 없을 때 Safari 가 "열 수 없음" 창을 띄울 수 있어, 한 번 실패한 기기는 30일 동안 다시 시도하지 않습니다.
+  - PC: 웹 페이지가 크롬을 띄울 방법은 없어, Windows 에서만 엣지(`microsoft-edge:`)를 엽니다.
+  - 카카오톡 · 인스타그램 같은 앱 안 브라우저는 Google 이 로그인을 막으므로(disallowed_useragent) 늘 다른 브라우저로 넘기고, 넘기지 못하면 로그인 화면에 "다른 브라우저로 열기" 안내를 띄웁니다.
+- **앱 설치(PWA)**: [`web/public/manifest.webmanifest`](web/public/manifest.webmanifest) · 아이콘(`web/public/icons`, 안드로이드 앱 아이콘과 같은 모양) · 서비스 워커를 갖췄습니다. 브라우저가 설치 조건을 확인하면 설정 › 앱 › **설치** 버튼이 보이고, iPhone 은 "홈 화면에 추가" 안내, 설치한 앱으로 열면 "설치됨"으로 바뀝니다. 설치할 수 없는 브라우저에서는 이 칸이 보이지 않습니다.
+
 ## Google Cloud 설정
 
 1. [Google Cloud Console](https://console.cloud.google.com/)에서 **Google Drive API** · **Google Calendar API** 사용 설정(지도를 쓰면 **Maps JavaScript API** · **Geocoding API** 도).

@@ -6,18 +6,19 @@ import { signOut, useAuth } from '../lib/auth'
 import { config } from '../lib/config'
 import { accountInfo, type AccountInfo } from '../lib/drive'
 import { api } from '../lib/supabase'
-import { Avatar, CardDivider, Dialog, DialogButtons, DialogTitle, OneLine, OutlineButton, PinkButton, TextField } from '../components/pm'
+import { Avatar, CardDivider, Dialog, DialogButtons, DialogTitle, OneLine, OutlineButton, PinkButton, TextField, toast } from '../components/pm'
 import { NAV_HEIGHT } from '../components/gallery'
 import { DatePickerDialog } from '../components/pickers'
 import { photoOf, resetGroups, useGroups } from '../store/groups'
 import { NICK_MAX, NICK_MIN, NicknameRule, saveBirthday, saveNickname, uploadProfilePhoto } from '../store/groupActions'
 import { setPrefs, useAlbum } from '../store/album'
 import { CleanupScreen } from './SubScreens'
+import { promptInstall, useInstall } from '../lib/install'
 
 const gb = (b: number) => (b / 1024 ** 3).toFixed(1)
 const dotted = (k: string) => k.replace(/-/g, '.')
 
-/** 하단 "설정" 탭: 내 프로필 → 내 정보 → 보기 → 저장 공간 → 계정 → 버전. */
+/** 하단 "설정" 탭: 내 프로필 → 내 정보 → 보기 → 저장 공간 → 앱(설치) → 계정 → 버전. */
 export function SettingsTab({ scrollKey }: { scrollKey: number }) {
   const email = useAuth((a) => a.email)
   const { me, configured, profileUploading } = useGroups()
@@ -119,6 +120,8 @@ export function SettingsTab({ scrollKey }: { scrollKey: number }) {
             <Icon name="ChevronRight" size={18} color="#B8A493" />
           </div>
         </SettingsCard>
+
+        <InstallSection />
 
         <SettingsTitle text={t('settings_section_account')} />
         <SettingsCard>
@@ -260,5 +263,56 @@ function NicknameDialog({ onClose }: { onClose: () => void }) {
         </div>
       </DialogButtons>
     </Dialog>
+  )
+}
+
+/**
+ * 앱 설치(PWA 조건에 따라): 설치할 수 있으면 "설치" 버튼, iPhone 은 "홈 화면에 추가" 안내, 설치한 앱으로 열었으면 "설치됨".
+ * 이 브라우저에서 설치할 수 없으면(앱 안 브라우저 · 파이어폭스 등) 칸을 숨깁니다.
+ */
+function InstallSection() {
+  const state = useInstall((s) => s.state)
+  const [guide, setGuide] = useState(false)
+  if (state === 'unsupported') return null
+  const installed = state === 'installed'
+  return (
+    <>
+      <SettingsTitle text={t('web_section_app')} />
+      <SettingsCard>
+        <SettingRow icon="Download" title={t('web_install_title')} subtitle={installed ? t('web_install_installed_desc') : t('web_install_desc')}>
+          {installed ? (
+            <span style={{ ...jua(13.5), color: C.ConnectedGreen, whiteSpace: 'nowrap' }}>{t('web_install_installed')}</span>
+          ) : (
+            <button
+              type="button"
+              className="press"
+              onClick={async () => {
+                if (state === 'ios') return setGuide(true)
+                if (await promptInstall()) toast(t('web_install_done'))
+              }}
+              style={{ height: 34, borderRadius: 999, background: C.CoralPink, padding: '0 14px', ...jua(13.5), color: '#fff', whiteSpace: 'nowrap', flex: 'none' }}
+            >
+              {state === 'ios' ? t('web_install_ios_button') : t('web_install_button')}
+            </button>
+          )}
+        </SettingRow>
+      </SettingsCard>
+      {guide && (
+        <Dialog onClose={() => setGuide(false)} centered={false}>
+          <DialogTitle text={t('web_install_ios_title')} />
+          {[t('web_install_ios_step1'), t('web_install_ios_step2'), t('web_install_ios_step3')].map((text, i) => (
+            <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+              <div style={{ width: 32, height: 32, borderRadius: 12, background: [C.CoralSoft, C.ButterChip, C.SkySoft][i], display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
+                {i === 0 ? <Icon name="Share" size={16} color={C.CoralDeep} /> : i === 1 ? <Icon name="Plus" size={16} color={C.ButterChipText} /> : <Icon name="Check" size={16} color={C.SkyText} />}
+              </div>
+              <span style={{ ...body(13.5, 1.45), color: C.Cocoa }}>{text}</span>
+            </div>
+          ))}
+          <DialogButtons>
+            <PinkButton text={t('couple_close')} onClick={() => setGuide(false)} height={48} radius={16} textStyle={jua(15)} style={{ flex: 1 }} />
+          </DialogButtons>
+        </Dialog>
+      )}
+    </>
   )
 }

@@ -4,6 +4,7 @@ import { addDays, addMonths, daysBetween, monthRange } from './lib/dates'
 import { eventDays, holidaysByDay, plainText, repeatFrom, type CalendarEvent } from './lib/calendar'
 import { parseExif, upscaleThumb } from './lib/drive'
 import { grantTargets, resourceChanged } from './lib/groupLogic'
+import { browserInfo } from './lib/browser'
 import { birthdaysIn, dDayText, gridDays, layoutWeek, ownerOf } from './lib/scheduleLogic'
 
 const at = (day: string, h = 0, m = 0) => { const d = new Date(`${day}T00:00:00`); d.setHours(h, m); return d.getTime() }
@@ -119,5 +120,45 @@ describe('그룹 저장: 앨범 · 캘린더 권한 대상', () => {
   })
   it('있던 것을 새로 만들기로 바꿈 → 바뀐 것', () => {
     expect(resourceChanged({ kind: 'New' }, 'f1')).toBe(true)
+  })
+})
+
+describe('브라우저 판별(크롬 → 엣지 → 기본)', () => {
+  const A = 'Mozilla/5.0 (Linux; Android 14; SM-S921N) AppleWebKit/537.36 (KHTML, like Gecko) '
+  const I = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) '
+  const W = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) '
+  it('안드로이드 크롬 · 엣지 · 삼성 인터넷', () => {
+    expect(browserInfo(A + 'Chrome/131.0.0.0 Mobile Safari/537.36')).toMatchObject({ android: true, chrome: true, edge: false, inApp: false })
+    expect(browserInfo(A + 'Chrome/131.0.0.0 Mobile Safari/537.36 EdgA/131.0.0.0')).toMatchObject({ chrome: false, edge: true })
+    expect(browserInfo(A + 'SamsungBrowser/26.0 Chrome/122.0.0.0 Mobile Safari/537.36')).toMatchObject({ chrome: false, edge: false, inApp: false })
+  })
+  it('앱 안 브라우저(카카오톡 · 웹뷰 · 인스타그램)', () => {
+    expect(browserInfo(A + 'Chrome/131.0.0.0 Mobile Safari/537.36;KAKAOTALK 2410460')).toMatchObject({ inApp: true, chrome: false })
+    expect(browserInfo('Mozilla/5.0 (Linux; Android 14; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.0.0 Mobile Safari/537.36')).toMatchObject({ inApp: true, chrome: false })
+    expect(browserInfo(I + 'Mobile/15E148 Instagram 350.0.0')).toMatchObject({ ios: true, inApp: true })
+  })
+  it('iPhone 사파리 · 크롬 · 엣지', () => {
+    expect(browserInfo(I + 'Version/18.1 Mobile/15E148 Safari/604.1')).toMatchObject({ ios: true, chrome: false, edge: false })
+    expect(browserInfo(I + 'CriOS/131.0.6778.73 Mobile/15E148 Safari/604.1')).toMatchObject({ ios: true, chrome: true })
+    expect(browserInfo(I + 'EdgiOS/131.0 Mobile/15E148 Safari/605.1.15')).toMatchObject({ ios: true, edge: true })
+  })
+  it('PC 크롬 · 엣지 · 웨일', () => {
+    expect(browserInfo(W + 'Chrome/131.0.0.0 Safari/537.36')).toMatchObject({ windows: true, chrome: true })
+    expect(browserInfo(W + 'Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0')).toMatchObject({ chrome: false, edge: true })
+    expect(browserInfo(W + 'Chrome/130.0.0.0 Whale/4.29.282.14 Safari/537.36')).toMatchObject({ chrome: false, edge: false })
+  })
+})
+
+describe('앱 설치(PWA) 매니페스트', () => {
+  it('설치 조건: 이름 · 시작 주소 · standalone · 192/512 아이콘', async () => {
+    const m = JSON.parse((await import('../public/manifest.webmanifest?raw')).default)
+    const files = Object.keys(import.meta.glob('../public/icons/*.png'))
+    expect(m.name).toBeTruthy()
+    expect(m.start_url).toBe('/')
+    expect(m.display).toBe('standalone')
+    const sizes = m.icons.map((i: { sizes: string }) => i.sizes)
+    expect(sizes).toContain('192x192')
+    expect(sizes).toContain('512x512')
+    m.icons.forEach((i: { src: string }) => expect(files).toContain('../public' + i.src))
   })
 })
