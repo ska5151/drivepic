@@ -228,7 +228,7 @@ export function Dialog({
       <div
         className="fade-in"
         onClick={onClose}
-        style={{ position: 'absolute', inset: 0, zIndex: z, background: 'rgba(0,0,0,0.32)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24 }}
+        style={{ position: 'absolute', inset: 0, zIndex: z, background: 'rgba(0,0,0,0.32)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
       >
         <div
           className="pop"

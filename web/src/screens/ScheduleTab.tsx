@@ -101,11 +101,13 @@ export function ScheduleTab({ onOpenPhotos }: { onOpenPhotos: ((day: string) => 
       <GroupBar />
       {ready ? (
         <>
-          <div style={{ height: HEADER_HEIGHT, padding: '0 12px 0 18px', display: 'flex', alignItems: 'center', gap: 4, flex: 'none' }}>
+          <div style={{ minHeight: HEADER_HEIGHT, padding: '4px 12px 4px 18px', display: 'flex', alignItems: 'center', gap: 4, flex: 'none' }}>
             <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
               <div style={{ display: 'flex', alignItems: 'flex-end' }}>
                 <span style={{ ...jua(23, 1.1), color: C.Cocoa }}>{t('schedule_month', em)}</span>
                 <span style={{ ...jua(13, 1.1), color: C.CocoaHint, marginLeft: 6, marginBottom: 2 }}>{t('schedule_year', ey)}</span>
+                {/* 불러오는 중: 범례 자리를 차지하지 않도록 월 제목 옆에 작게 */}
+                {st.loading && <div style={{ transform: 'scale(0.45)', transformOrigin: 'left center', width: 30, height: 14, marginLeft: 4, marginBottom: 4, display: 'flex', alignItems: 'center' }}><BlossomLoader /></div>}
               </div>
               <Legend
                 names={rest.map((m) => m.displayName)}
@@ -113,7 +115,6 @@ export function ScheduleTab({ onOpenPhotos }: { onOpenPhotos: ((day: string) => 
                 showPhotos={[...photos.keys()].some((k) => monthOf(k) === st.month)}
               />
             </div>
-            {st.loading && <div style={{ transform: 'scale(0.5)', width: 44, display: 'flex', justifyContent: 'center' }}><BlossomLoader /></div>}
             <PmIconButton icon="ChevronRight" label={t('schedule_prev_month')} onClick={() => changeMonth(-1)} size={32} iconSize={15} background="transparent" style={{ transform: 'rotate(180deg)' }} />
             <PmIconButton icon="ChevronRight" label={t('schedule_next_month')} onClick={() => changeMonth(1)} size={32} iconSize={15} background="transparent" />
             <button type="button" className="press" onClick={() => { S.goToday(); if (level === 'Hidden') setLevel('Half') }} style={{ marginLeft: 2, borderRadius: 999, background: C.Oat, padding: '7px 11px', ...jua(12.5), color: C.CocoaDark }}>
@@ -227,7 +228,7 @@ function Legend({ names, showOther, showPhotos }: { names: string[]; showOther: 
     </div>
   )
   return (
-    <div className="scroll-x" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 8, rowGap: 1 }}>
       {item(EventMine.accent, t('schedule_owner_me'))}
       {names.map((n, i) => item(memberTint(i).accent, n.slice(0, LEGEND_NAME_MAX)))}
       {showOther && item(EventShared.accent, t('schedule_owner_other'))}

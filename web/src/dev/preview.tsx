@@ -130,3 +130,28 @@ if (open === 'copy' || open === 'move') {
   }, 1800)
   setTimeout(() => { (window as unknown as { __log: string }).__log = document.body.innerText.slice(0, 2000) }, 2600)
 }
+
+// ?w=360: 앱 폭을 좁혀 작은 휴대폰에서 글자가 잘리는지 봅니다(헤드리스 창은 약 500px 아래로 줄일 수 없음).
+const narrow = new URLSearchParams(location.search).get('w')
+if (narrow) {
+  const st = document.createElement('style')
+  st.textContent = `.app-frame { max-width: ${Number(narrow)}px !important; }`
+  document.head.appendChild(st)
+}
+// ?sel=media|folders: 선택 모드(하단 선택 바)
+const sel = new URLSearchParams(location.search).get('sel')
+if (sel === 'media') setTimeout(() => useAlbum.setState({ selectionMode: true, selected: ['m0', 'm1'] }), 500)
+if (sel === 'folders') setTimeout(() => useAlbum.setState({ folderSelectionMode: true, selectedFolders: ['f0'] }), 500)
+// ?scroll=n: 앨범 목록을 n px 내린 모습
+const scroll = Number(new URLSearchParams(location.search).get('scroll') ?? 0)
+if (scroll) setTimeout(() => document.getElementById('album-scroll')?.scrollTo({ top: scroll }), 800)
+// ?open=edit: 일정 탭에서 오늘 → 첫 일정(수정 창까지만)
+if (open === 'edit') {
+  setTimeout(() => click('[data-day="' + today() + '"]'), 700)
+  setTimeout(() => clickText('가족 저녁'), 1100)
+}
+// ?open=share: 사진 하나를 골라 공유(사람에게 공유 창)
+if (open === 'share') {
+  setTimeout(() => useAlbum.setState({ selectionMode: true, selected: ['m0'] }), 500)
+  setTimeout(() => clickText('공유'), 900)
+}

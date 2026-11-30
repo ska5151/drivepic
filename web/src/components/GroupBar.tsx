@@ -156,7 +156,7 @@ function IconAction({ icon, label, tint, onClick }: { icon: IconName; label: str
       aria-label={label}
       title={label}
       onClick={(e) => { e.stopPropagation(); onClick() }}
-      style={{ ['--press-scale' as string]: 0.9, width: 34, height: 34, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}
+      style={{ ['--press-scale' as string]: 0.9, width: 30, height: 30, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}
     >
       <Icon name={icon} size={17} color={tint} />
     </button>
@@ -183,18 +183,19 @@ function GroupPickerDialog({ onSelect, onEdit, onDelete, onLeave, onCreate, onCl
               <div
                 role="button"
                 onClick={() => onSelect(g)}
-                style={{ background: on ? C.CoralMist : '#fff', padding: '10px 6px 10px 12px', display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer' }}
+                style={{ background: on ? C.CoralMist : '#fff', padding: '10px 4px 10px 12px', display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}
               >
-                <MemberStack group={g} avatar={28} max={3} />
+                <MemberStack group={g} avatar={28} max={2} />
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <OneLine text={g.name} style={{ ...body(14.5, undefined, true), color: C.Cocoa }} />
+                  <OneLine text={g.name} style={{ ...body(14.5, undefined, true), color: C.Cocoa }} />
+                  {/* 좁은 휴대폰에서도 이름이 보이도록 그룹장 표시는 둘째 줄 앞에 둡니다 */}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0 }}>
                     {owner && <SmallTag text={t('group_owner_badge')} />}
+                    <OneLine
+                      text={g.members.map((m) => (m.email === me ? t('group_me_badge') : m.displayName)).join(', ')}
+                      style={{ ...body(11.5, 1.3), color: C.CocoaHint }}
+                    />
                   </div>
-                  <OneLine
-                    text={g.members.map((m) => (m.email === me ? t('group_me_badge') : m.displayName)).join(', ')}
-                    style={{ ...body(11.5, 1.3), color: C.CocoaHint }}
-                  />
                 </div>
                 {on && <Icon name="Check" size={18} color={C.CoralDeep} />}
                 {owner ? (

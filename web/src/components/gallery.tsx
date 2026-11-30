@@ -301,7 +301,7 @@ function MemberSegments({ uploaders, selected, onSelect }: { uploaders: Uploader
   const ordered = [...uploaders].sort((a, b) => order(a.key) - order(b.key))
   const fill = ordered.length <= 3
   return (
-    <div className={fill ? '' : 'scroll-x'} aria-label={t('album_header_filter_desc')} style={{ marginTop: 14, borderRadius: 999, background: C.Oat, padding: 3, display: 'flex', gap: 2 }}>
+    <div className="scroll-x" aria-label={t('album_header_filter_desc')} style={{ marginTop: 14, borderRadius: 999, background: C.Oat, padding: 3, display: 'flex', gap: 2 }}>
       <Segment label={t('space_filter_all_chip')} on={selected === null} fill={fill} onClick={() => onSelect(null)} />
       {ordered.map((u) => (
         <Segment key={u.key} label={u.key === me ? t('space_filter_me') : u.name} uploader={u} on={selected === u.key} fill={fill} onClick={() => onSelect(u.key)} />
@@ -319,7 +319,8 @@ function Segment({ label, uploader, on, fill, onClick }: { label: string; upload
       className="press"
       onClick={() => { if (!on) onClick() }}
       style={{
-        ['--press-scale' as string]: 0.96, flex: fill ? 1 : 'none', minWidth: 0, height: 38, borderRadius: 999, background: on ? '#fff' : 'transparent',
+        // 셋 이하이면 칸을 똑같이 늘리되 글자보다 좁아지지는 않게(좁은 휴대폰에서는 옆으로 넘김)
+        ['--press-scale' as string]: 0.96, flex: fill ? '1 0 auto' : 'none', height: 38, borderRadius: 999, background: on ? '#fff' : 'transparent',
         boxShadow: on ? '0 2px 6px rgba(225,170,150,0.3)' : 'none', padding: '0 12px 0 5px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6,
       }}
     >
@@ -676,8 +677,23 @@ export type BarAction = { icon: IconName; label: string; onClick: () => void; st
 
 /** 선택 하단 바(코코아 64px): 이동 · 복사 · 저장 · 삭제 등. */
 export function SelectionBottomBar({ actions, enabled, bottom }: { actions: BarAction[]; enabled: boolean; bottom: number }) {
+  // 바 폭이 버튼마다 "아이콘 + 글자"를 한 줄로 넣기에 모자라면(작은 휴대폰 · 긴 이름), 아이콘을 위 · 글자를 아래로 세웁니다.
+  const ref = useRef<HTMLDivElement>(null)
+  const [width, setWidth] = useState(0)
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const ro = new ResizeObserver(() => setWidth(el.clientWidth))
+    ro.observe(el)
+    setWidth(el.clientWidth)
+    return () => ro.disconnect()
+  }, [])
+  const longest = Math.max(...actions.map((a) => a.label.length))
+  const rowNeed = (longest * 15 + 18 + 6 + 14) * actions.length + 6 * (actions.length - 1) + 16
+  const stacked = width > 0 && width < rowNeed
   return (
     <div
+      ref={ref}
       style={{
         position: 'absolute', left: 12, right: 12, bottom: `calc(${bottom + 26}px + var(--safe-b))`, height: 64, borderRadius: 24, background: C.Cocoa,
         boxShadow: '0 8px 24px rgba(60,40,30,0.3)', padding: '0 8px', display: 'flex', alignItems: 'center', gap: 6, zIndex: 30,
@@ -691,11 +707,15 @@ export function SelectionBottomBar({ actions, enabled, bottom }: { actions: BarA
             key={a.label}
             type="button"
             className="press"
+            aria-label={a.label}
             onClick={on ? a.onClick : undefined}
-            style={{ ['--press-scale' as string]: 0.96, flex: 1, minWidth: 0, height: 48, borderRadius: 18, background: bg, opacity: on ? 1 : 0.45, padding: '0 6px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
+            style={{
+              ['--press-scale' as string]: 0.96, flex: 1, minWidth: 0, height: 48, borderRadius: 18, background: bg, opacity: on ? 1 : 0.45,
+              padding: stacked ? '0 2px' : '0 6px', display: 'flex', flexDirection: stacked ? 'column' : 'row', alignItems: 'center', justifyContent: 'center', gap: stacked ? 2 : 6,
+            }}
           >
-            <Icon name={a.icon} size={18} color={fg} />
-            <span style={{ ...jua(15), color: fg, whiteSpace: 'nowrap', overflow: 'hidden' }}>{a.label}</span>
+            <Icon name={a.icon} size={stacked ? 17 : 18} color={fg} />
+            <span style={{ ...jua(stacked ? 12 : 15, stacked ? 1.1 : undefined), color: fg, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%' }}>{a.label}</span>
           </button>
         )
       })}

@@ -156,13 +156,16 @@ function IconTile({ icon, warn }: { icon: IconName; warn?: boolean }) {
 
 function SettingRow({ icon, title, subtitle, children }: { icon: IconName; title: string; subtitle?: string; children: ReactNode }) {
   return (
-    <div style={{ padding: '14px 16px', display: 'flex', alignItems: 'center', gap: 12 }}>
-      <IconTile icon={icon} />
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ ...body(15, undefined, true), color: C.Cocoa }}>{title}</div>
-        {subtitle && <div style={{ ...body(12), color: C.CocoaHint }}>{subtitle}</div>}
+    // 오른쪽 버튼이 넓어 제목 자리가 모자라면(좁은 휴대폰) 버튼을 아래 줄 오른쪽으로 내립니다.
+    <div style={{ padding: '14px 16px', display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, rowGap: 10 }}>
+      <div style={{ flex: '1 1 150px', minWidth: 0, display: 'flex', alignItems: 'center', gap: 12 }}>
+        <IconTile icon={icon} />
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ ...body(15, undefined, true), color: C.Cocoa }}>{title}</div>
+          {subtitle && <div style={{ ...body(12), color: C.CocoaHint }}>{subtitle}</div>}
+        </div>
       </div>
-      {children}
+      <div style={{ marginLeft: 'auto', flex: 'none' }}>{children}</div>
     </div>
   )
 }
