@@ -4,7 +4,7 @@ import { Icon, type IconName } from '../icons'
 import { t } from '../strings'
 import { mediaUrl, type Media } from '../lib/drive'
 import { useBack } from '../lib/back'
-import { Avatar, Overlay, useLayer } from '../components/pm'
+import { Avatar, Clamp, Overlay, useLayer } from '../components/pm'
 import { formatDuration, thumbOf, uploaderName } from '../components/gallery'
 import { addComment, deleteComment, loadSocial, nameOf, photoOf, toggleHeart, useGroups, type PhotoSocial } from '../store/groups'
 import type { Caps } from '../store/album'
@@ -170,12 +170,13 @@ export function MediaViewer({
             <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', pointerEvents: 'none', paddingTop: 'var(--safe-t)', paddingBottom: 'var(--safe-b)' }}>
               <div
                 style={{
-                  pointerEvents: 'auto', margin: '10px 12px 0', height: 52, borderRadius: 999, background: C.PillGlass, border: '1px solid rgba(255,255,255,0.08)',
+                  pointerEvents: 'auto', margin: '10px 12px 0', minHeight: 52, borderRadius: 999, background: C.PillGlass, border: '1px solid rgba(255,255,255,0.08)',
                   padding: '0 8px 0 6px', display: 'flex', alignItems: 'center', gap: 10,
                 }}
               >
                 <RoundGlass icon="Back" label={t('cleanup_screen_001')} onClick={onClose} />
-                <div className="one-line" style={{ ...mono(13.5), color: C.ViewerText, flex: 1 }}>{current.name}</div>
+                {/* 긴 파일 이름(예: KakaoTalk_20251129_….jpg)도 보이도록 세 줄까지 */}
+                <Clamp text={current.name} lines={3} breakAll style={{ ...mono(13.5), lineHeight: 1.25, color: C.ViewerText, flex: 1 }} />
                 <RoundGlass icon="Fullscreen" label={t('viewer_fullscreen')} onClick={() => { setMenuOpen(false); setInfoOpen(false); setFullscreen(true) }} />
                 <RoundGlass icon="More" label={t('media_viewer_004')} iconSize={22} bg={`rgba(255,255,255,${menuOpen ? 0.22 : 0.1})`} onClick={() => { setMenuOpen(!menuOpen); if (!menuOpen) onMenuOpened?.(current) }} />
               </div>

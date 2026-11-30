@@ -5,7 +5,7 @@ import { t } from '../strings'
 import * as drive from '../lib/drive'
 import type { Media } from '../lib/drive'
 import { useBack } from '../lib/back'
-import { BlossomLoader, CheckDot, ConfirmDialog, DangerButton, OneLine, Overlay, PillChip, PmIconButton, toast, useLayer } from '../components/pm'
+import { BlossomLoader, CheckDot, Clamp, ConfirmDialog, DangerButton, OneLine, Overlay, PillChip, PmIconButton, toast, useLayer } from '../components/pm'
 import { DurationChip, Thumb } from '../components/gallery'
 import { nameOf, useGroups, type FeedComment } from '../store/groups'
 import { formatSize } from './MediaViewer'
@@ -170,7 +170,7 @@ export function CleanupScreen({ onBack }: { onBack: () => void }) {
                     {m.isVideo && <DurationChip ms={m.durationMs} small style={{ position: 'absolute', left: 3, bottom: 3 }} />}
                   </div>
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <OneLine text={m.name} style={{ ...jua(14, 1.25), color: C.Cocoa }} />
+                    <Clamp text={m.name} lines={2} breakAll style={{ ...jua(14, 1.25), color: C.Cocoa }} />
                     <div style={{ ...body(12, 1.35), color: C.CocoaMuted, marginTop: 3 }}>{(m.sizeBytes ? formatSize(m.sizeBytes) : t('cleanup_screen_011')) + tag}</div>
                   </div>
                   <CheckDot selected={on} />

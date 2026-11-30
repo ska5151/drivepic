@@ -332,6 +332,23 @@ export function ToastHost({ bottom }: { bottom: number }) {
 
 // endregion
 
+/**
+ * [lines] 줄까지 보이고, 넘치면 마지막 줄 끝을 "…"로 줄이는 글. 띄어쓰기 없는 긴 낱말(파일 이름 등)은 [breakAll] 로 아무 데서나 끊습니다.
+ */
+export function Clamp({ text, lines, style, breakAll = false }: { text: string; lines: number; style?: CSSProperties; breakAll?: boolean }) {
+  return (
+    <div
+      title={text}
+      style={{
+        minWidth: 0, wordBreak: breakAll ? 'break-all' : 'keep-all', overflowWrap: 'anywhere',
+        display: '-webkit-box', WebkitLineClamp: lines, WebkitBoxOrient: 'vertical', overflow: 'hidden', ...style,
+      }}
+    >
+      {text}
+    </div>
+  )
+}
+
 /** 한 줄 말줄임 텍스트. */
 export function OneLine({ text, style }: { text: string; style?: CSSProperties }) {
   return <div className="one-line" style={style} title={text}>{text}</div>

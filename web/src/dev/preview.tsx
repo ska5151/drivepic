@@ -173,3 +173,10 @@ if (albumName) useAlbum.setState((st) => ({ crumbs: [{ ...st.crumbs[0], name: al
 // ?cols=3: 사진 · 폴더 열 수
 const cols = Number(new URLSearchParams(location.search).get('cols') ?? 0)
 if (cols) useAlbum.setState((st) => ({ prefs: { ...st.prefs, gridColumns: cols } }))
+// ?longnames=1: 긴 닉네임(12자) · 긴 파일 이름
+if (new URLSearchParams(location.search).get('longnames')) {
+  useGroups.setState((st) => ({
+    groups: st.groups.map((g) => ({ ...g, members: g.members.map((m) => (m.email === 'mom@example.com' ? { ...m, nickname: '엄마는최고야사랑해요', displayName: '엄마는최고야사랑해요' } : m)) })),
+  }))
+  useAlbum.setState((st) => ({ spaceMedia: st.spaceMedia.map((m) => (m.id === 'm0' ? { ...m, name: 'KakaoTalk_20251129_153012345_01.jpg' } : m)) }))
+}

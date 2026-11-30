@@ -4,7 +4,7 @@ import { Icon, type IconName } from '../icons'
 import { t } from '../strings'
 import { mediaUrl, upscaleThumb, type Folder, type FolderPreview, type Media } from '../lib/drive'
 import { useAuth } from '../lib/auth'
-import { Avatar, BlossomLoader, CheckDot, OneLine, PillChip, PmIconButton, SelectAllDot } from './pm'
+import { Avatar, BlossomLoader, CheckDot, Clamp, OneLine, PillChip, PmIconButton, SelectAllDot } from './pm'
 import { photoOf, tintOf, useGroups, useSelectedGroup, type PhotoMark } from '../store/groups'
 import type { Transfer } from '../store/album'
 
@@ -428,19 +428,20 @@ function HighlightCard({ media, featured, onClick }: { media: Media; featured: b
         <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, padding: '11px 12px', display: 'flex', alignItems: 'center', gap: 8 }}>
           {name && <MemberAvatar name={name} email={media.uploaderEmail} photo={media.uploaderPhoto} size={30} />}
           <div style={{ flex: 1, minWidth: 0 }}>
-            {name && <OneLine text={name} style={{ ...jua(14, 1.2), color: '#fff' }} />}
+            {name && <Clamp text={name} lines={2} style={{ ...jua(14, 1.2), color: '#fff' }} />}
             <OneLine text={[dayLabel(media.createdTime), kind].filter(Boolean).join(' · ')} style={{ ...body(11.5, 1.3), color: 'rgba(255,255,255,0.88)' }} />
           </div>
         </div>
       ) : (
-        <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, padding: 9, display: 'flex', alignItems: 'center', gap: 5 }}>
+        <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, padding: 9, display: 'flex', alignItems: 'flex-end', gap: 5 }}>
           {name ? (
             <>
               <MemberAvatar name={name} email={media.uploaderEmail} photo={media.uploaderPhoto} size={22} />
-              <OneLine text={name} style={{ ...jua(11.5), color: '#fff', flex: 1 }} />
+              {/* 작은 카드에서도 닉네임(최대 12자)이 보이도록 두 줄까지 */}
+              <Clamp text={name} lines={2} style={{ ...jua(11.5, 1.2), color: '#fff', flex: 1, alignSelf: 'center' }} />
             </>
           ) : <div style={{ flex: 1 }} />}
-          <span style={{ ...body(10.5), color: 'rgba(255,255,255,0.85)' }}>{kind}</span>
+          <span style={{ ...body(10.5), color: 'rgba(255,255,255,0.85)', flex: 'none' }}>{kind}</span>
         </div>
       )}
     </div>
