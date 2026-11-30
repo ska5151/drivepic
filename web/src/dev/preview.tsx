@@ -166,3 +166,7 @@ if (open === 'all') setTimeout(() => import('../store/album').then((m) => m.open
 // ?group=g3: 이름이 긴 그룹을 고른 모습
 const pickGroup = new URLSearchParams(location.search).get('group')
 if (pickGroup) useGroups.setState({ selectedId: pickGroup })
+
+// ?albumName=…: 앨범 이름 바꿔 보기(긴 이름 확인)
+const albumName = new URLSearchParams(location.search).get('albumName')
+if (albumName) useAlbum.setState((st) => ({ crumbs: [{ ...st.crumbs[0], name: albumName }, ...st.crumbs.slice(1)] }))

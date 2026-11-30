@@ -269,21 +269,43 @@ export type UploaderUi = { key: string; name: string; photo?: string }
 export function AlbumHeader({ title, members, stats, uploaders, selected, onSelect }: {
   title: string; members: HeaderMember[]; stats: string | null; uploaders: UploaderUi[]; selected: string | null; onSelect: (k: string | null) => void
 }) {
-  const shown = members.slice(0, 5)
+  // 앨범 이름 자리를 넓히려고 프로필은 3명까지만 겹치고, 넘으면 "+N"
+  const shown = members.slice(0, 3)
+  const extra = members.length - shown.length
   const avatar = shown.length > 2 ? 36 : 40
   const step = shown.length > 2 ? 20 : 26
+  const slots = shown.length + (extra > 0 ? 1 : 0)
   return (
     <div style={{ padding: '14px 16px 16px 18px' }}>
       <div style={{ display: 'flex', alignItems: 'center' }}>
         {shown.length > 0 && (
-          <div style={{ position: 'relative', width: avatar + step * (shown.length - 1), height: avatar, marginRight: 12, flex: 'none' }}>
+          <div style={{ position: 'relative', width: avatar + step * (slots - 1), height: avatar, marginRight: 12, flex: 'none' }}>
             {shown.map((m, i) => (
               <MemberAvatar key={m.email} name={m.name} email={m.email} size={avatar} ring={2.5} style={{ position: 'absolute', left: step * i, top: 0 }} />
             ))}
+            {extra > 0 && (
+              <div
+                style={{
+                  position: 'absolute', left: step * shown.length, top: 0, width: avatar, height: avatar, borderRadius: '50%', background: C.Oat,
+                  border: '2.5px solid #fff', display: 'flex', alignItems: 'center', justifyContent: 'center', ...jua(14), color: C.MilkTeaText,
+                }}
+              >
+                +{extra}
+              </div>
+            )}
           </div>
         )}
         <div style={{ flex: 1, minWidth: 0 }}>
-          <OneLine text={title} style={{ ...jua(22, 1.2), color: C.Cocoa }} />
+          {/* 앨범 이름은 세 줄까지(아주 길면 세 줄 끝에서 줄임) */}
+          <div
+            title={title}
+            style={{
+              ...jua(22, 1.2), color: C.Cocoa, wordBreak: 'keep-all', overflowWrap: 'anywhere',
+              display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden',
+            }}
+          >
+            {title}
+          </div>
           <OneLine text={stats ?? t('album_header_counting')} style={{ ...body(12.5, 1.3), color: C.CocoaHint, marginTop: 2 }} />
         </div>
       </div>
