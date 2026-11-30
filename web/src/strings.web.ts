@@ -28,6 +28,7 @@ export const W = {
   web_move_stopped: '%1$s개만 옮기고 멈췄어요',
   web_copy_stopped: '%1$s개만 복사하고 멈췄어요',
   web_transfer_cancelled: '취소했어요',
+  web_group_edit_short: '수정',
   web_upload_skipped: '사진·동영상이 아닌 파일 %1$s개는 빼고 올려요',
   // 웹에는 앱 잠금이 없어 "보기 · 보안" 대신
   settings_section_view: '보기',

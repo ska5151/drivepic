@@ -67,7 +67,11 @@ useGroups.setState({
   configured: true,
   loaded: true,
   me: group.members[0],
-  groups: [group, { ...group, id: 'g2', name: '대학 친구들', ownerEmail: 'friend@example.com', members: [member('friend@example.com', '민지', true), group.members[0]] }],
+  groups: [
+    group,
+    { ...group, id: 'g2', name: '대학 친구들', ownerEmail: 'friend@example.com', members: [member('friend@example.com', '민지', true), group.members[0]] },
+    { ...group, id: 'g3', name: '한빛고등학교 3학년 2반 졸업 10주년 모임 사진첩', ownerEmail: 'me@example.com', members: [group.members[0], member('a@example.com', '지수'), member('b@example.com', '현우'), member('c@example.com', '서연'), member('d@example.com', '민준')] },
+  ],
   selectedId: 'g1',
   marks: { m0: { myHeart: true, otherHeart: true, comments: 2 }, m2: { myHeart: false, otherHeart: false, comments: 1 } },
   feed: [{ fileId: 'm0', comment: { id: 'c1', body: '여기 정말 예쁘다! 다음에 또 가요 🌸', mine: false, createdAt: now - 3_600_000, authorEmail: 'mom@example.com' } }],

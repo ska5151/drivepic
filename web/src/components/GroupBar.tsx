@@ -173,43 +173,21 @@ function GroupPickerDialog({ onSelect, onEdit, onDelete, onLeave, onCreate, onCl
   return (
     <Dialog onClose={onClose} centered={false} maxWidth={360}>
       <DialogTitle text={t('group_picker_title')} />
-      <div className="scroll" style={{ maxHeight: 380, borderRadius: 18, border: `1px solid ${C.Biscuit}`, overflow: 'hidden auto' }}>
-        {groups.map((g, i) => {
-          const on = g.id === selected?.id
-          const owner = isOwner(g, me)
-          return (
-            <div key={g.id}>
-              {i > 0 && <CardDivider />}
-              <div
-                role="button"
-                onClick={() => onSelect(g)}
-                style={{ background: on ? C.CoralMist : '#fff', padding: '10px 4px 10px 12px', display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}
-              >
-                <MemberStack group={g} avatar={28} max={2} />
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <OneLine text={g.name} style={{ ...body(14.5, undefined, true), color: C.Cocoa }} />
-                  {/* 좁은 휴대폰에서도 이름이 보이도록 그룹장 표시는 둘째 줄 앞에 둡니다 */}
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0 }}>
-                    {owner && <SmallTag text={t('group_owner_badge')} />}
-                    <OneLine
-                      text={g.members.map((m) => (m.email === me ? t('group_me_badge') : m.displayName)).join(', ')}
-                      style={{ ...body(11.5, 1.3), color: C.CocoaHint }}
-                    />
-                  </div>
-                </div>
-                {on && <Icon name="Check" size={18} color={C.CoralDeep} />}
-                {owner ? (
-                  <>
-                    <IconAction icon="Edit" label={t('group_edit')} tint={C.MilkTeaText} onClick={() => onEdit(g)} />
-                    <IconAction icon="Trash" label={t('group_delete')} tint={C.DangerText} onClick={() => onDelete(g)} />
-                  </>
-                ) : (
-                  <IconAction icon="Logout" label={t('group_leave')} tint={C.DangerText} onClick={() => onLeave(g)} />
-                )}
-              </div>
-            </div>
-          )
-        })}
+      {/* 그룹마다 카드 하나: 이름(길면 두 줄까지) · 그룹장 · 멤버 · 아래에 수정 · 삭제(그룹장) 또는 나가기 */}
+      <div className="scroll" style={{ maxHeight: 400, display: 'flex', flexDirection: 'column', gap: 8, padding: 1 }}>
+        {groups.map((g) => (
+          <GroupCard
+            key={g.id}
+            group={g}
+            on={g.id === selected?.id}
+            owner={isOwner(g, me)}
+            me={me}
+            onSelect={() => onSelect(g)}
+            onEdit={() => onEdit(g)}
+            onDelete={() => onDelete(g)}
+            onLeave={() => onLeave(g)}
+          />
+        ))}
       </div>
       <div
         role="button"
@@ -229,6 +207,73 @@ function GroupPickerDialog({ onSelect, onEdit, onDelete, onLeave, onCreate, onCl
         <OutlineButton text={t('couple_close')} onClick={onClose} style={{ flex: 1 }} />
       </DialogButtons>
     </Dialog>
+  )
+}
+
+/** 그룹 목록의 카드 한 장. 고른 그룹은 분홍 테두리 · 오른쪽 위 체크. */
+function GroupCard({ group, on, owner, me, onSelect, onEdit, onDelete, onLeave }: {
+  group: Group; on: boolean; owner: boolean; me: string | null; onSelect: () => void; onEdit: () => void; onDelete: () => void; onLeave: () => void
+}) {
+  const names = group.members.map((m) => (m.email === me ? t('group_me_badge') : m.displayName)).join(', ')
+  return (
+    <div
+      role="button"
+      aria-pressed={on}
+      className="press"
+      onClick={onSelect}
+      style={{
+        ['--press-scale' as string]: 0.98, position: 'relative', flex: 'none', borderRadius: 20, cursor: 'pointer',
+        background: on ? C.CoralMist : '#fff', border: `1.5px solid ${on ? C.CoralPink : C.Biscuit}`,
+        boxShadow: on ? '0 3px 10px rgba(255,143,163,0.22)' : 'none', padding: '12px 14px 10px',
+        display: 'flex', flexDirection: 'column', gap: 8,
+      }}
+    >
+      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8, paddingRight: on ? 26 : 0 }}>
+        <div
+          style={{
+            ...jua(16, 1.3), color: C.Cocoa, flex: 1, minWidth: 0, wordBreak: 'keep-all', overflowWrap: 'anywhere',
+            display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden',
+          }}
+        >
+          {group.name}
+        </div>
+        {owner && <span style={{ marginTop: 2 }}><SmallTag text={t('group_owner_badge')} /></span>}
+      </div>
+      {on && (
+        <div style={{ position: 'absolute', top: 10, right: 10, width: 22, height: 22, borderRadius: '50%', background: C.CoralPink, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <Icon name="Check" size={13} color="#fff" />
+        </div>
+      )}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+        <MemberStack group={group} avatar={26} max={5} />
+        <OneLine text={names} style={{ ...body(12, 1.3), color: C.CocoaMuted, flex: 1 }} />
+      </div>
+      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
+        {owner ? (
+          <>
+            <CardAction icon="Edit" label={t('web_group_edit_short')} aria={t('group_edit')} color={C.MilkTeaText} background={C.Oat} onClick={onEdit} />
+            <CardAction icon="Trash" label={t('group_delete')} color={C.DangerText} background={C.CoralWash} onClick={onDelete} />
+          </>
+        ) : (
+          <CardAction icon="Logout" label={t('group_leave')} color={C.DangerText} background={C.CoralWash} onClick={onLeave} />
+        )}
+      </div>
+    </div>
+  )
+}
+
+function CardAction({ icon, label, aria, color, background, onClick }: { icon: IconName; label: string; aria?: string; color: string; background: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      className="press"
+      aria-label={aria ?? label}
+      onClick={(e) => { e.stopPropagation(); onClick() }}
+      style={{ ['--press-scale' as string]: 0.95, height: 30, borderRadius: 999, background, padding: '0 11px 0 9px', display: 'flex', alignItems: 'center', gap: 4, flex: 'none' }}
+    >
+      <Icon name={icon} size={14} color={color} />
+      <span style={{ ...jua(12.5), color, whiteSpace: 'nowrap' }}>{label}</span>
+    </button>
   )
 }
 
