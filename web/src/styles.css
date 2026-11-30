@@ -115,3 +115,11 @@ input[type='range'].viewer-slider::-moz-range-progress { background: #ff8fa3; he
 /* 시간 고르기 굴림 칸 */
 .wheel { scrollbar-width: none; }
 .wheel::-webkit-scrollbar { display: none; }
+
+/* 진행 막대 위로 흐르는 빛(이동 · 복사 · 올리기 · 저장 중) */
+@keyframes bar-shimmer { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+.bar-shimmer {
+  position: absolute; top: 0; bottom: 0; left: 0; width: 40%; border-radius: 999px; pointer-events: none;
+  background: linear-gradient(to right, transparent, rgba(255, 255, 255, 0.75), transparent);
+  animation: bar-shimmer 1.2s ease-in-out infinite;
+}

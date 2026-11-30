@@ -763,8 +763,10 @@ export function TransferCard({ progress, onCancel, bottom }: { progress: Transfe
           <OneLine text={t('transfer_service_006', progress.total, cur, verb)} style={{ ...jua(14.5, 1.2), color: C.Cocoa, flex: 1 }} />
           <span style={{ ...mono(12), color: C.CocoaMuted }}>{Math.round(progress.fraction * 100)}%</span>
         </div>
-        <div style={{ height: 7, borderRadius: 999, background: C.Oat, overflow: 'hidden' }}>
+        <div style={{ position: 'relative', height: 7, borderRadius: 999, background: C.Oat, overflow: 'hidden' }}>
           <div style={{ width: `${Math.max(2, Math.min(100, progress.fraction * 100))}%`, height: '100%', borderRadius: 999, background: `linear-gradient(to right, #FFB3C1, ${C.CoralPink})`, transition: 'width 200ms' }} />
+          {/* 파일 하나를 처리하는 동안(Drive 가 진행률을 주지 않음)에도 일하는 중임을 보여 주는 빛 */}
+          <div className="bar-shimmer" />
         </div>
         <OneLine text={`${progress.toDrive ? 'Google Drive' : t('web_this_device')} · '${progress.targetName}'`} style={{ ...body(11.5, 1.2), color: C.CocoaMuted }} />
       </div>

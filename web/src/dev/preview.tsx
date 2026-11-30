@@ -122,6 +122,11 @@ if (install) import('../lib/install').then(({ useInstall }) => useInstall.setSta
 if (open === 'copy' || open === 'move') {
   setTimeout(() => useAlbum.setState({ selectionMode: true, selected: ['m0'] }), 600)
   setTimeout(() => clickText(open === 'copy' ? '복사' : '이동'), 1000)
-  setTimeout(() => clickText('봄 나들이') || clickText('우리 가족 앨범'), 1800)
+  // 위치 시트(맨 위에 뜬 시트) 안의 앨범 줄만 누릅니다
+  setTimeout(() => {
+    const sheets = document.querySelectorAll('.slide-up')
+    const row = [...(sheets[sheets.length - 1]?.querySelectorAll('[role="button"]') ?? [])].find((el) => el.textContent?.includes('우리 가족 앨범')) as HTMLElement | undefined
+    row?.click()
+  }, 1800)
   setTimeout(() => { (window as unknown as { __log: string }).__log = document.body.innerText.slice(0, 2000) }, 2600)
 }

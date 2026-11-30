@@ -540,55 +540,87 @@ export async function createFolder(parent: FolderRef, parentName: string, raw: s
   }
 }
 
+/**
+ * 여러 항목을 하나씩 처리하며 진행 카드(로딩 막대)를 보여 줍니다. 취소하면 남은 항목은 건너뜁니다.
+ * 처리한 항목을 돌려줍니다(중간에 실패하면 그 오류를 그대로 던지고, [onPartial] 로 그때까지 처리한 항목을 알려 줌).
+ */
+async function runTransfer<T>(kind: Transfer['kind'], targetName: string, items: T[], step: (x: T) => Promise<void>, onPartial?: (done: T[]) => void): Promise<{ done: T[]; cancelled: boolean }> {
+  transferAbort = new AbortController()
+  const signal = transferAbort.signal
+  const done: T[] = []
+  const show = () => set({ transfer: { kind, total: items.length, done: done.length, fraction: done.length / items.length, targetName, toDrive: true } })
+  show()
+  try {
+    for (const x of items) {
+      if (signal.aborted) break
+      await step(x)
+      done.push(x)
+      show()
+    }
+    return { done, cancelled: signal.aborted }
+  } catch (e) {
+    onPartial?.(done)
+    throw e
+  } finally {
+    set({ transfer: null })
+  }
+}
+
 export async function moveMedia(items: Media[], target: FolderRef, targetName: string) {
   if (!items.length) return
   if (items.every((m) => m.parentId === target.id)) return toast(t('gallery_view_model_022'))
-  const origins = Object.fromEntries(items.map((m) => [m.id, m.parentId]))
-  const setParents = (parentOf: (id: string) => string | undefined) =>
-    set((s) => ({ spaceMedia: s.spaceMedia.map((m) => (m.id in origins ? { ...m, parentId: parentOf(m.id) ?? m.parentId } : m)) }))
-  await op(async () => { for (const m of items) await drive.moveFile(m.id, m.parentId, target.id) }, () => {
-    setParents(() => target.id)
-    toast(t('transfer_service_012', items.length, targetName), t('gallery_view_model_007'), async () => {
-      try {
-        for (const m of items) if (origins[m.id]) await drive.moveFile(m.id, target.id, origins[m.id]!)
-        setParents((id) => origins[id])
-        toast(t('gallery_view_model_025'))
-      } catch (e) {
-        showError(e)
-      }
-      refreshAfterChange(false)
+  const origins: Record<string, string | undefined> = Object.fromEntries(items.map((m) => [m.id, m.parentId]))
+  const setParents = (ids: string[], parentOf: (id: string) => string | undefined) =>
+    set((s) => ({ spaceMedia: s.spaceMedia.map((m) => (ids.includes(m.id) ? { ...m, parentId: parentOf(m.id) ?? m.parentId } : m)) }))
+  const undo = (moved: Media[]) => async () => {
+    try {
+      const back = moved.filter((m) => origins[m.id])
+      await runTransfer('Move', t('web_move_back'), back, (m) => drive.moveFile(m.id, target.id, origins[m.id]!))
+      setParents(back.map((m) => m.id), (id) => origins[id])
+      toast(t('gallery_view_model_025'))
+    } catch (e) {
+      showError(e)
+    }
+    refreshAfterChange(false)
+  }
+  try {
+    const { done, cancelled } = await runTransfer('Move', targetName, items, (m) => drive.moveFile(m.id, m.parentId, target.id), (partial) => {
+      setParents(partial.map((m) => m.id), () => target.id)
     })
-  })
+    clearSelection()
+    setParents(done.map((m) => m.id), () => target.id)
+    if (done.length) toast(cancelled ? t('web_move_stopped', done.length) : t('transfer_service_012', done.length, targetName), t('gallery_view_model_007'), undo(done))
+    else toast(t('web_transfer_cancelled'))
+  } catch (e) {
+    showError(e)
+  }
+  refreshAfterChange(false)
 }
 
 export async function copyMedia(items: Media[], target: FolderRef, targetName: string) {
   if (!items.length) return
-  transferAbort = new AbortController()
-  const signal = transferAbort.signal
-  set({ transfer: { kind: 'Copy', total: items.length, done: 0, fraction: 0, targetName, toDrive: true } })
-  let done = 0
   try {
-    for (const m of items) {
-      if (signal.aborted) break
-      await drive.copyFile(m.id, target.id)
-      done++
-      set({ transfer: { kind: 'Copy', total: items.length, done, fraction: done / items.length, targetName, toDrive: true } })
-    }
+    const { done, cancelled } = await runTransfer('Copy', targetName, items, (m) => drive.copyFile(m.id, target.id))
     clearSelection()
-    toast(t('transfer_service_011', done, targetName))
+    toast(cancelled ? (done.length ? t('web_copy_stopped', done.length) : t('web_transfer_cancelled')) : t('transfer_service_011', done.length, targetName))
   } catch (e) {
     showError(e)
-  } finally {
-    set({ transfer: null })
-    refreshAfterChange(true)
   }
+  refreshAfterChange(true)
 }
 
 export async function moveFolders(folders: Folder[], target: FolderRef, targetName: string) {
   if (!folders.length) return
   if (folders.some((f) => f.id === target.id)) return toast(t('gallery_view_model_027'))
   if (folders.every((f) => f.parentId === target.id)) return toast(t('gallery_view_model_022'))
-  await op(async () => { for (const f of folders) await drive.moveFile(f.id, f.parentId, target.id) }, () => toast(t('gallery_view_model_028', folders.length, targetName)))
+  try {
+    const { done, cancelled } = await runTransfer('Move', targetName, folders, (f) => drive.moveFile(f.id, f.parentId, target.id))
+    clearSelection()
+    toast(cancelled ? (done.length ? t('web_move_stopped', done.length) : t('web_transfer_cancelled')) : t('gallery_view_model_028', done.length, targetName))
+  } catch (e) {
+    showError(e)
+  }
+  refreshAfterChange(false)
 }
 
 export function cancelTransfer() {
