@@ -47,7 +47,7 @@ const media: Media[] = Array.from({ length: 23 }, (_, i) => ({
   lat: i % 4 === 0 ? 37.5 + i * 0.01 : undefined,
   lng: i % 4 === 0 ? 127 + i * 0.01 : undefined,
 }))
-const folders = ['봄 나들이', '제주 여행', '생일 파티', '일상'].map((name, i) => ({ id: 'f' + i, name, kind: 'normal' as const, modifiedTime: now - i * 1e7 }))
+const folders = ['봄 나들이', '2025 여름 제주도 가족 여행 사진 모음', '생일 파티', '일상'].map((name, i) => ({ id: 'f' + i, name, kind: 'normal' as const, modifiedTime: now - i * 1e7 }))
 
 useAlbum.setState({
   rootId: 'album',
@@ -170,3 +170,6 @@ if (pickGroup) useGroups.setState({ selectedId: pickGroup })
 // ?albumName=…: 앨범 이름 바꿔 보기(긴 이름 확인)
 const albumName = new URLSearchParams(location.search).get('albumName')
 if (albumName) useAlbum.setState((st) => ({ crumbs: [{ ...st.crumbs[0], name: albumName }, ...st.crumbs.slice(1)] }))
+// ?cols=3: 사진 · 폴더 열 수
+const cols = Number(new URLSearchParams(location.search).get('cols') ?? 0)
+if (cols) useAlbum.setState((st) => ({ prefs: { ...st.prefs, gridColumns: cols } }))

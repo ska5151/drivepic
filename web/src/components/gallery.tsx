@@ -221,7 +221,16 @@ export function FolderAlbumCard({
         {selected && <div style={{ position: 'absolute', inset: 0, border: `3px solid ${C.CoralPink}`, borderRadius: radius }} />}
       </div>
       <div style={{ padding: `${compact ? 6 : 8}px 2px 0` }}>
-        <OneLine text={folder.name} style={{ ...jua(compact ? 13.5 : 15.5, 1.2), color: C.Cocoa }} />
+        {/* 폴더 이름은 세 줄까지(아주 길면 세 줄 끝에서 줄임) */}
+        <div
+          title={folder.name}
+          style={{
+            ...jua(compact ? 13.5 : 15.5, 1.2), color: C.Cocoa, wordBreak: 'keep-all', overflowWrap: 'anywhere',
+            display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden',
+          }}
+        >
+          {folder.name}
+        </div>
         <OneLine text={folderBadges(folder, preview, compact)} style={{ ...body(compact ? 11 : 12, 1.3), color: C.CocoaHint, marginTop: 1 }} />
       </div>
     </div>
