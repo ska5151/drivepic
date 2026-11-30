@@ -82,6 +82,9 @@ export function driveErrorMessage(e: unknown): string {
 
 async function errorOf(r: Response): Promise<DriveException> {
   const text = await r.text().catch(() => '')
+  // 왜 거절됐는지(예: insufficientFilePermissions) 개발자 도구 콘솔에 남깁니다(토큰 · 파일 내용은 남기지 않음).
+  const reason = /"reason"\s*:\s*"([^"]+)"/.exec(text)?.[1]
+  console.warn(`Drive ${r.status}${reason ? ` ${reason}` : ''}: ${r.url.split('?')[0].replace(/files\/[^/]+/, 'files/…')}`)
   if (r.status === 401) return new DriveException({ kind: 'Unauthorized' })
   if (r.status === 403) return new DriveException({ kind: text.includes('storageQuotaExceeded') || text.includes('quotaExceeded') ? 'QuotaExceeded' : 'Forbidden' })
   if (r.status === 404) return new DriveException({ kind: 'NotFound' })

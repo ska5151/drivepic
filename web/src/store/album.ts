@@ -238,19 +238,23 @@ function setContent(id: string, patch: Partial<Content>) {
   })
 }
 
-/** 지금 폴더를 불러옵니다(이미 있으면 [force] 일 때만). */
+/**
+ * 지금 폴더를 불러옵니다. 이미 받아 둔 폴더면 그 내용을 먼저 보여 주고 뒤에서 조용히 새로 받습니다
+ * (다른 곳에서 옮기거나 복사해 넣은 사진 · 다른 멤버가 올린 사진이 보이도록). [force] 면 미리보기(사진 수 · 대표 사진)도 새로.
+ */
 export async function loadCurrent(force = false) {
   const cur = current()
   if (!cur) return
   const c = get().contents[cur.id]
-  if (c?.loaded && !force) return
-  setContent(cur.id, { loading: true, error: null })
+  const quiet = !!c?.loaded
+  if (!quiet) setContent(cur.id, { loading: true, error: null })
   try {
     const r = await drive.listChildren({ id: cur.id, driveId: cur.driveId }, get().prefs.mediaOrder)
     setContent(cur.id, { folders: r.folders, media: r.media, next: r.next, loading: false, loaded: true, error: null })
     r.folders.forEach((f) => loadPreview(f, force))
   } catch (e) {
-    setContent(cur.id, { loading: false, error: e })
+    // 조용히 새로 받다 실패하면 받아 둔 내용을 그대로 둡니다.
+    if (!quiet) setContent(cur.id, { loading: false, error: e })
   }
 }
 
@@ -277,9 +281,15 @@ export async function loadMore() {
   }
 }
 
+/** 미리보기 세대: 작업 뒤(refresh) 올려서, 그 전에 받은 미리보기는 다음에 보일 때 새로 받습니다(받는 동안은 예전 값을 보여 줌). */
+let previewGen = 0
+const previewGenOf = new Map<string, number>()
+
 function loadPreview(f: Folder, force = false) {
-  if (!force && get().previews[f.id]) return
-  drive.folderPreview({ id: f.id, driveId: f.driveId }, force).then((p) => set((s) => ({ previews: { ...s.previews, [f.id]: p } })), () => undefined)
+  const stale = (previewGenOf.get(f.id) ?? -1) < previewGen
+  if (!force && !stale && get().previews[f.id]) return
+  previewGenOf.set(f.id, previewGen)
+  drive.folderPreview({ id: f.id, driveId: f.driveId }, force || stale).then((p) => set((s) => ({ previews: { ...s.previews, [f.id]: p } })), () => undefined)
 }
 
 /**
@@ -289,9 +299,18 @@ function loadPreview(f: Folder, force = false) {
 export async function refresh(includeSpace = true, quiet = false) {
   if (!quiet) set({ refreshing: true })
   drive.invalidatePreview()
+  // 다른 폴더의 미리보기(사진 수 · 대표 사진)는 "다시 받아야 함"으로 두어 그 폴더 카드가 보일 때 새로 받습니다.
+  // 받아 둔 폴더 내용은 그대로 두고, 그 폴더를 열 때 뒤에서 새로 받습니다(loadCurrent).
+  previewGen++
   await loadCurrent(true)
   if (!quiet) set({ refreshing: false })
   if (includeSpace) loadSpace()
+}
+
+/** 작업 뒤: 바로 한 번, Drive 목록에 늦게 반영되는 경우를 위해 1.5초 뒤 한 번 더 조용히 새로 받습니다. */
+function refreshAfterChange(includeSpace: boolean) {
+  refresh(false, true)
+  setTimeout(() => refresh(includeSpace, true), 1500)
 }
 
 // endregion
@@ -459,7 +478,7 @@ async function op(run: () => Promise<void>, done: () => void) {
   } catch (e) {
     showError(e)
   }
-  refresh(false, true)
+  refreshAfterChange(false)
 }
 
 export async function deleteMedia(items: Media[], after?: () => void) {
@@ -513,7 +532,7 @@ export async function createFolder(parent: FolderRef, parentName: string, raw: s
   try {
     const f = await drive.createFolder(parent, name)
     toast(t('gallery_view_model_018', parentName, name))
-    refresh(false, true)
+    refreshAfterChange(false)
     return f
   } catch (e) {
     showError(e)
@@ -537,7 +556,7 @@ export async function moveMedia(items: Media[], target: FolderRef, targetName: s
       } catch (e) {
         showError(e)
       }
-      refresh(false, true)
+      refreshAfterChange(false)
     })
   })
 }
@@ -561,7 +580,7 @@ export async function copyMedia(items: Media[], target: FolderRef, targetName: s
     showError(e)
   } finally {
     set({ transfer: null })
-    refresh(true, true)
+    refreshAfterChange(true)
   }
 }
 
@@ -669,7 +688,7 @@ export async function uploadFiles(files: File[], target: FolderRef, targetName: 
     else showError(e)
   } finally {
     set({ transfer: null })
-    refresh(true, true)
+    refreshAfterChange(true)
   }
 }
 

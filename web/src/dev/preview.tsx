@@ -117,3 +117,11 @@ if (open === 'delete') {
 // ?install=available|ios|installed: 설정의 앱 설치 칸 모양 보기
 const install = new URLSearchParams(location.search).get('install')
 if (install) import('../lib/install').then(({ useInstall }) => useInstall.setState({ state: install as 'available' }))
+
+// ?open=copy|move: 사진 하나를 골라 복사 · 이동 → 위치 시트 → 맨 위(앨범) 줄을 누릅니다.
+if (open === 'copy' || open === 'move') {
+  setTimeout(() => useAlbum.setState({ selectionMode: true, selected: ['m0'] }), 600)
+  setTimeout(() => clickText(open === 'copy' ? '복사' : '이동'), 1000)
+  setTimeout(() => clickText('봄 나들이') || clickText('우리 가족 앨범'), 1800)
+  setTimeout(() => { (window as unknown as { __log: string }).__log = document.body.innerText.slice(0, 2000) }, 2600)
+}
