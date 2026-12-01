@@ -38,6 +38,24 @@ export const W = {
   web_auth_feature_schedule: '그룹 캘린더로 함께 보는 일정',
   web_auth_feature_social: '하트 · 댓글로 나누는 추억',
   web_schedule_day_title: '이날',
+  // 파일 끌어다 놓기
+  web_drop_title: '여기에 놓아 올리기',
+  web_drop_desc: "'%1$s' 폴더에 사진·동영상을 올려요",
+  web_drop_none: '사진·동영상 파일만 올릴 수 있어요',
+  // 사진 뷰어 아래 썸네일 줄
+  web_filmstrip: '사진 목록',
+  // N년 전 오늘
+  web_memories_title: '그때 오늘',
+  web_memories_desc: '지난해 이맘때, 같은 날 찍은 사진이에요',
+  web_memories_years: '%1$s년 전 오늘',
+  web_memories_count: '%1$s장',
+  // 일정 주간 보기
+  web_schedule_view_month: '월',
+  web_schedule_view_week: '주',
+  web_schedule_week_range: '%1$s ~ %2$s',
+  web_schedule_prev_week: '지난주',
+  web_schedule_next_week: '다음 주',
+  web_schedule_all_day_short: '종일',
   web_grid_hint_wide: 'Ctrl 을 누른 채 마우스 휠로도 바꿀 수 있어요',
   // 웹에는 앱 잠금이 없어 "보기 · 보안" 대신
   settings_section_view: '보기',

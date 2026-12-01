@@ -47,8 +47,10 @@ const toMin = (hm: string) => { const [h, m] = hm.split(':').map(Number); return
 type Pick = 'StartDate' | 'StartTime' | 'EndDate' | 'EndTime'
 
 /** 일정 추가 · 수정 창: 제목 · 하루 종일 또는 시간 · 장소(주소 찾기) · 메모 · 반복. */
-export function EventEditorDialog({ date, editing, initialRepeat, busy, onSave, onDelete, onClose, template, onCopy }: {
+export function EventEditorDialog({ date, editing, initialRepeat, busy, onSave, onDelete, onClose, template, onCopy, initialTime }: {
   date: string
+  /** 새 일정 시작 시각(`HH:mm`, 주간 보기에서 빈 시간을 눌렀을 때). 없으면 지금 다음 정각. */
+  initialTime?: string
   editing: CalendarEvent | null
   initialRepeat: Repeat
   busy: boolean
@@ -58,7 +60,7 @@ export function EventEditorDialog({ date, editing, initialRepeat, busy, onSave, 
   template?: EventDraft
   onCopy?: (d: EventDraft) => void
 }) {
-  const nowH = `${String((new Date().getHours() + 1) % 24).padStart(2, '0')}:00`
+  const nowH = initialTime ?? `${String((new Date().getHours() + 1) % 24).padStart(2, '0')}:00`
   const copied = editing ? undefined : template
   const [title, setTitle] = useState(copied?.title ?? editing?.title ?? '')
   const [location, setLocation] = useState(copied?.location ?? editing?.location ?? '')

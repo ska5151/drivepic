@@ -5,7 +5,9 @@ import { eventDays, holidaysByDay, plainText, repeatFrom, type CalendarEvent } f
 import { parseExif, upscaleThumb } from './lib/drive'
 import { grantTargets, resourceChanged } from './lib/groupLogic'
 import { browserInfo } from './lib/browser'
-import { birthdaysIn, dDayText, gridDays, layoutWeek, ownerOf } from './lib/scheduleLogic'
+import { birthdaysIn, dDayText, gridDays, isTimed, layoutTimes, layoutWeek, ownerOf, weekStartOf } from './lib/scheduleLogic'
+import { memoriesOn } from './lib/memories'
+import type { Media } from './lib/drive'
 
 const at = (day: string, h = 0, m = 0) => { const d = new Date(`${day}T00:00:00`); d.setHours(h, m); return d.getTime() }
 const ev = (id: string, start: number, end: number, extra: Partial<CalendarEvent> = {}): CalendarEvent => ({ id, title: id, allDay: false, start, end, createdBySelf: false, ...extra })
@@ -160,5 +162,54 @@ describe('앱 설치(PWA) 매니페스트', () => {
     expect(sizes).toContain('192x192')
     expect(sizes).toContain('512x512')
     m.icons.forEach((i: { src: string }) => expect(files).toContain('../public' + i.src))
+  })
+})
+
+describe('주간 보기', () => {
+  it('주의 시작은 일요일입니다', () => {
+    expect(weekStartOf('2026-12-01')).toBe('2026-11-29')
+    expect(weekStartOf('2026-11-29')).toBe('2026-11-29')
+    expect(weekStartOf('2026-12-05')).toBe('2026-11-29')
+  })
+  it('하루 종일 · 여러 날 일정은 시간 칸에 넣지 않습니다', () => {
+    expect(isTimed(ev('a', at('2026-12-01', 9), at('2026-12-01', 10)))).toBe(true)
+    expect(isTimed(ev('b', at('2026-12-01'), at('2026-12-02'), { allDay: true }))).toBe(false)
+    expect(isTimed(ev('c', at('2026-12-01', 22), at('2026-12-02', 2)))).toBe(false)
+  })
+  it('겹치는 일정은 칸을 나눠 갖고, 안 겹치면 한 칸을 다 씁니다', () => {
+    const d = '2026-12-01'
+    const blocks = layoutTimes([
+      ev('a', at(d, 9), at(d, 11)),
+      ev('b', at(d, 10), at(d, 12)),
+      ev('c', at(d, 11), at(d, 12)),
+      ev('d', at(d, 14), at(d, 15)),
+      ev('x', at('2026-12-02', 9), at('2026-12-02', 10)),
+    ], d)
+    const by = Object.fromEntries(blocks.map((b) => [b.event.id, b]))
+    expect(Object.keys(by).sort()).toEqual(['a', 'b', 'c', 'd'])
+    expect([by.a.col, by.b.col, by.c.col]).toEqual([0, 1, 0])
+    expect([by.a.cols, by.b.cols, by.c.cols]).toEqual([2, 2, 2])
+    expect([by.d.col, by.d.cols]).toEqual([0, 1])
+    expect([by.a.start, by.a.end]).toEqual([540, 660])
+  })
+  it('아주 짧은 일정도 30분 높이로 보입니다', () => {
+    const d = '2026-12-01'
+    const [b] = layoutTimes([ev('a', at(d, 23, 50), at(d, 23, 55))], d)
+    expect([b.start, b.end]).toEqual([1410, 1440])
+  })
+})
+
+describe('N년 전 오늘', () => {
+  const m = (id: string, day: string, h = 12): Media => ({ id, name: id, mimeType: 'image/jpeg', isVideo: false, createdTime: at(day, h) } as Media)
+  it('지난해 같은 날 사진을 해마다 묶습니다(가까운 해부터)', () => {
+    const list = memoriesOn([m('a', '2024-12-01'), m('b', '2025-12-01', 15), m('c', '2025-12-01', 9), m('d', '2025-12-02'), m('e', '2026-12-01')], '2026-12-01')
+    expect(list.map((x) => [x.yearsAgo, x.day, x.items.map((i) => i.id)])).toEqual([
+      [1, '2025-12-01', ['c', 'b']],
+      [2, '2024-12-01', ['a']],
+    ])
+  })
+  it('윤년이 아닌 해 2월 28일에는 2월 29일 사진도 보여 줍니다', () => {
+    expect(memoriesOn([m('a', '2024-02-29'), m('b', '2025-02-28')], '2027-02-28').map((x) => x.day)).toEqual(['2025-02-28', '2024-02-29'])
+    expect(memoriesOn([m('a', '2024-02-29')], '2028-02-28')).toEqual([])
   })
 })

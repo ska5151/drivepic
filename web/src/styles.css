@@ -140,3 +140,5 @@ html.wide .hover-row:hover { background: var(--hover-bg, #fbf3ea) !important; }
 html.wide .viewer-bar { width: min(960px, calc(100% - 48px)); margin: 16px auto 0 !important; }
 html.wide .viewer-panel { left: auto !important; right: 24px !important; width: 400px; }
 html.wide .viewer-controls { left: 50% !important; right: auto !important; width: min(720px, calc(100% - 48px)); transform: translateX(-50%); }
+/* 웹 배치 뷰어는 아래에 썸네일 줄이 있어 동영상 막대를 그 위로 올립니다 */
+html.wide .viewer-controls { bottom: calc(112px + var(--safe-b)) !important; }

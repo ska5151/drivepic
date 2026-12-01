@@ -96,3 +96,54 @@ export function layoutWeek(weekStart: string, events: CalendarEvent[], reserved:
   })
 }
 
+
+/** 그 날이 든 주의 일요일(달력과 같은 일요일 시작). */
+export function weekStartOf(day: string): string {
+  return addDays(day, -parseDayKey(day).getDay())
+}
+
+/** 주간 보기 시간 칸에 놓는 일정: 하루 안에서 시작 · 끝나는 시간 일정. 하루 종일 · 여러 날 일정은 위쪽 줄에 둡니다. */
+export function isTimed(e: CalendarEvent): boolean {
+  return !e.allDay && eventDays(e).length === 1
+}
+
+/** 주간 보기 시간 칸 하나: 0시부터 몇 분(시작 · 끝), 겹치는 일정끼리 나눈 칸 번호 · 칸 수. */
+export type TimedBlock = { event: CalendarEvent; start: number; end: number; col: number; cols: number }
+
+/** 시간 칸에 보이는 가장 짧은 길이(분). 10분짜리 일정도 글자가 보이게. */
+export const MIN_BLOCK_MINUTES = 30
+
+/**
+ * 그날 시간 일정을 세로 시간 칸에 놓습니다. 시간이 겹치는 일정끼리 묶어, 묶음 안에서 겹치지 않는 가장 왼쪽 칸에 둡니다.
+ */
+export function layoutTimes(events: CalendarEvent[], day: string): TimedBlock[] {
+  const base = parseDayKey(day).getTime()
+  const list = events
+    .filter((e) => isTimed(e) && eventDays(e)[0] === day)
+    .map((e) => {
+      const start = Math.max(0, Math.min(24 * 60 - MIN_BLOCK_MINUTES, Math.round((e.start - base) / 60_000)))
+      const end = Math.min(24 * 60, Math.max(start + MIN_BLOCK_MINUTES, Math.round((e.end - base) / 60_000)))
+      return { event: e, start, end, col: 0, cols: 1 }
+    })
+    .sort((a, b) => a.start - b.start || b.end - b.start - (a.end - a.start))
+  const out: TimedBlock[] = []
+  let cluster: TimedBlock[] = []
+  let colEnds: number[] = []
+  let clusterEnd = -1
+  const flush = () => {
+    cluster.forEach((b) => { b.cols = colEnds.length })
+    out.push(...cluster)
+    cluster = []
+    colEnds = []
+  }
+  list.forEach((b) => {
+    if (b.start >= clusterEnd) flush()
+    let col = colEnds.findIndex((end) => end <= b.start)
+    if (col < 0) { colEnds.push(b.end); col = colEnds.length - 1 } else colEnds[col] = b.end
+    b.col = col
+    cluster.push(b)
+    clusterEnd = Math.max(clusterEnd, b.end)
+  })
+  flush()
+  return out
+}

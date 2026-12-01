@@ -27,6 +27,11 @@ async function startMediaWorker() {
   }
 }
 
+// 앨범 밖(사이드바 · 일정 탭 등)에 파일을 떨어뜨려도 브라우저가 그 파일을 열며 앱을 떠나지 않게 막습니다.
+for (const type of ['dragover', 'drop'] as const) {
+  window.addEventListener(type, (e) => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault() })
+}
+
 // 크롬 → 엣지 → 기본 브라우저 순서로 엽니다(다른 브라우저로 넘기는 중이어도 화면은 그대로 그림).
 openInPreferredBrowser()
 

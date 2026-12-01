@@ -47,6 +47,15 @@ const media: Media[] = Array.from({ length: 23 }, (_, i) => ({
   lat: i % 4 === 0 ? 37.5 + i * 0.01 : undefined,
   lng: i % 4 === 0 ? 127 + i * 0.01 : undefined,
 }))
+// 그때 오늘: 1년 전 · 3년 전 오늘 찍은 사진
+const yearsAgo = (n: number, h: number) => { const x = new Date(); x.setFullYear(x.getFullYear() - n); x.setHours(h, 0, 0, 0); return x.getTime() }
+media.push(...[[1, 10], [1, 13], [1, 18], [3, 11]].map(([n, h], i): Media => ({
+  id: 'old' + i, name: `OLD_${i}.jpg`, mimeType: 'image/jpeg', thumb: `${imgs[(i + 2) % imgs.length]}?v=s220`, createdTime: yearsAgo(n, h), isVideo: false,
+  uploaderEmail: uploaders[i % 3][0], uploaderName: uploaders[i % 3][1],
+})))
+// ?view=Week: 일정 탭 주간 보기
+if (new URLSearchParams(location.search).get('view') === 'Week') localStorage.setItem('uribom.scheduleView', 'Week')
+else localStorage.removeItem('uribom.scheduleView')
 const folders = ['봄 나들이', '2025 여름 제주도 가족 여행 사진 모음', '생일 파티', '일상'].map((name, i) => ({ id: 'f' + i, name, kind: 'normal' as const, modifiedTime: now - i * 1e7 }))
 
 useAlbum.setState({
@@ -83,6 +92,8 @@ useSchedule.setState({
   events: [
     { id: 'e1', title: '가족 저녁', allDay: false, start: at(d, 18), end: at(d, 20), createdBySelf: true, location: '성수동' },
     { id: 'e2', title: '제주 여행', allDay: true, start: at(addDays(d, 3), 0), end: at(addDays(d, 6), 0), createdBySelf: false, creatorEmail: 'mom@example.com' },
+    { id: 'e4', title: '아침 산책', allDay: false, start: at(d, 7), end: at(d, 8), createdBySelf: false, creatorEmail: 'mom@example.com' },
+    { id: 'e5', title: '장보기', allDay: false, start: at(d, 18) + 1_800_000, end: at(d, 19) + 1_800_000, createdBySelf: false, creatorEmail: 'dad@example.com', location: '마트' },
     { id: 'e3', title: '병원', allDay: false, start: at(addDays(d, -2), 10), end: at(addDays(d, -2), 11), createdBySelf: false, creatorEmail: 'dad@example.com' },
   ],
   holidays: new Map([[addDays(d, 8), [{ name: '공휴일', dayOff: true }]]]),

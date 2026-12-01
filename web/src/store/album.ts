@@ -759,6 +759,9 @@ function withMediaType(f: File): File | null {
   return type ? new File([f], f.name, { type, lastModified: f.lastModified }) : null
 }
 
+/** 올릴 수 있는 사진 · 동영상 파일인지(끌어다 놓은 파일 거르기). */
+export const isMediaFile = (f: File) => withMediaType(f) !== null
+
 export async function uploadFiles(files: File[], target: FolderRef, targetName: string) {
   const list = files.map(withMediaType).filter((f): f is File => !!f)
   if (list.length < files.length) toast(t('web_upload_skipped', files.length - list.length))

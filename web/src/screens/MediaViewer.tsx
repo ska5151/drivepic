@@ -5,7 +5,8 @@ import { t } from '../strings'
 import { mediaUrl, type Media } from '../lib/drive'
 import { useBack } from '../lib/back'
 import { Avatar, Clamp, Overlay, useLayer } from '../components/pm'
-import { formatDuration, thumbOf, uploaderName } from '../components/gallery'
+import { Thumb, formatDuration, thumbOf, uploaderName } from '../components/gallery'
+import { useWide } from '../lib/layout'
 import { addComment, deleteComment, loadSocial, nameOf, photoOf, toggleHeart, useGroups, type PhotoSocial } from '../store/groups'
 import type { Caps } from '../store/album'
 
@@ -48,6 +49,7 @@ export function MediaViewer({
   const [drag, setDrag] = useState(0)
   const first = useRef(true)
   const social = useGroups((s) => s.social)
+  const wide = useWide()
 
   useBack(true, onClose)
   useBack(fullscreen, () => setFullscreen(false))
@@ -123,7 +125,9 @@ export function MediaViewer({
   if (!current) return null
   const caps = capabilitiesOf?.(current)
   const ps = social[current.id]
-  const bottomPad = current.isVideo ? 110 : 44
+  // 웹 배치: 아래쪽 썸네일 줄(높이 약 80px) 위로 창 · 버튼을 올립니다.
+  const strip = wide && items.length > 1 ? 84 : 0
+  const bottomPad = (current.isVideo ? 110 : 44) + strip
   const radius = fullscreen ? 0 : zoomed ? 4 : 18
 
   return (
@@ -186,11 +190,15 @@ export function MediaViewer({
                 {socialEnabled && (commentsOpen ? (
                   <CommentsPanel fileId={current.id} social={ps} onClose={() => setCommentsOpen(false)} style={{ bottom: bottomPad }} />
                 ) : !infoOpen && (
-                  <SocialButtons social={ps} onHeart={() => toggleHeart(current.id)} onComments={() => { setMenuOpen(false); setCommentsOpen(true) }} style={{ bottom: current.isVideo ? 110 : 48 }} />
+                  <SocialButtons social={ps} onHeart={() => toggleHeart(current.id)} onComments={() => { setMenuOpen(false); setCommentsOpen(true) }} style={{ bottom: (current.isVideo ? 110 : 48) + strip }} />
                 ))}
-                <div style={{ position: 'absolute', left: '50%', bottom: 4, transform: 'translateX(-50%)', ...jua(12), color: C.ViewerText, borderRadius: 999, background: 'rgba(255,255,255,0.12)', padding: '6px 12px' }}>
-                  {index + 1} / {items.length}
-                </div>
+                {strip ? (
+                  <Filmstrip items={items} index={index} onPick={go} />
+                ) : (
+                  <div style={{ position: 'absolute', left: '50%', bottom: 4, transform: 'translateX(-50%)', ...jua(12), color: C.ViewerText, borderRadius: 999, background: 'rgba(255,255,255,0.12)', padding: '6px 12px' }}>
+                    {index + 1} / {items.length}
+                  </div>
+                )}
               </div>
             </div>
           </>
@@ -231,6 +239,63 @@ export function MediaViewer({
         )}
       </div>
     </Overlay>
+  )
+}
+
+/** 웹 배치 뷰어 아래 썸네일 줄: 지금 사진 앞뒤로 몇 장씩 보여 주고, 눌러서(또는 휠로) 바로 넘어갑니다. */
+const STRIP_SIDE = 7
+
+function Filmstrip({ items, index, onPick }: { items: Media[]; index: number; onPick: (i: number) => void }) {
+  const count = STRIP_SIDE * 2 + 1
+  const from = Math.max(0, Math.min(index - STRIP_SIDE, items.length - count))
+  const shown = items.slice(from, from + count)
+  const lastWheel = useRef(0)
+  return (
+    <div
+      aria-label={t('web_filmstrip')}
+      onPointerDown={(e) => e.stopPropagation()}
+      onWheel={(e) => {
+        // 트랙패드는 휠 이벤트가 잇달아 오니 0.12초에 한 장씩만
+        const now = performance.now()
+        if (now - lastWheel.current < 120) return
+        const d = Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX
+        if (!d) return
+        lastWheel.current = now
+        onPick(index + (d > 0 ? 1 : -1))
+      }}
+      style={{
+        position: 'absolute', left: '50%', bottom: 14, transform: 'translateX(-50%)', maxWidth: 'calc(100% - 48px)', pointerEvents: 'auto',
+        display: 'flex', alignItems: 'center', gap: 6, padding: '6px 8px 6px 6px', borderRadius: 22, background: C.PillGlass, border: '1px solid rgba(255,255,255,0.08)',
+      }}
+    >
+      <span style={{ ...jua(12.5), color: C.ViewerText, padding: '0 8px 0 10px', whiteSpace: 'nowrap', minWidth: 64, textAlign: 'center' }}>{index + 1} / {items.length}</span>
+      {shown.map((m, i) => {
+        const j = from + i
+        const on = j === index
+        return (
+          <button
+            key={m.id}
+            type="button"
+            aria-label={m.name}
+            aria-current={on || undefined}
+            onClick={() => onPick(j)}
+            className="press"
+            style={{
+              ['--press-scale' as string]: 0.92, position: 'relative', width: on ? 60 : 48, height: on ? 60 : 48, flex: 'none', borderRadius: on ? 14 : 11, overflow: 'hidden',
+              background: 'rgba(255,255,255,0.08)', outline: on ? `2.5px solid ${C.CoralPink}` : 'none', outlineOffset: -2.5, opacity: on ? 1 : 0.62,
+              transition: 'width 160ms ease, height 160ms ease, opacity 160ms ease',
+            }}
+          >
+            <Thumb media={m} size={200} />
+            {m.isVideo && (
+              <span style={{ position: 'absolute', right: 3, bottom: 3, width: 16, height: 16, borderRadius: '50%', background: 'rgba(30,22,18,0.62)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                <Icon name="Play" size={8} color="#fff" />
+              </span>
+            )}
+          </button>
+        )
+      })}
+    </div>
   )
 }
 

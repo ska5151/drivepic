@@ -5,6 +5,7 @@ import { t } from '../strings'
 import { mediaUrl, upscaleThumb, type Folder, type FolderPreview, type Media } from '../lib/drive'
 import { useAuth } from '../lib/auth'
 import { useWide } from '../lib/layout'
+import type { Memory } from '../lib/memories'
 import { Avatar, BlossomLoader, CheckDot, Clamp, OneLine, PillChip, PmIconButton, SelectAllDot } from './pm'
 import { photoOf, tintOf, useGroups, useSelectedGroup, type PhotoMark } from '../store/groups'
 import type { Transfer } from '../store/album'
@@ -478,6 +479,53 @@ function HighlightCard({ media, featured, fill = false, onClick }: { media: Medi
           <span style={{ ...body(10.5), color: 'rgba(255,255,255,0.85)', flex: 'none' }}>{kind}</span>
         </div>
       )}
+    </div>
+  )
+}
+
+/** "그때 오늘": 지난해 같은 날 찍은 사진 묶음 카드(해마다 하나). 누르면 그날 사진 보기. */
+export function MemoriesRow({ memories, onOpen }: { memories: Memory[]; onOpen: (day: string) => void }) {
+  const wide = useWide()
+  const cards = memories.map((m) => <MemoryCard key={m.day} memory={m} fill={wide} onClick={() => onOpen(m.day)} />)
+  return wide ? (
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 12, padding: '0 16px', marginBottom: 26 }}>{cards}</div>
+  ) : (
+    <div className="scroll-x" style={{ display: 'flex', gap: 10, padding: '0 16px', marginBottom: 18 }}>{cards}</div>
+  )
+}
+
+function MemoryCard({ memory, fill, onClick }: { memory: Memory; fill: boolean; onClick: () => void }) {
+  const d = new Date(`${memory.day}T00:00:00`)
+  const covers = memory.items.slice(0, 3)
+  return (
+    <div
+      role="button"
+      className="press hover-lift"
+      onClick={onClick}
+      style={{
+        ['--press-scale' as string]: 0.97, position: 'relative', height: fill ? 168 : 150, borderRadius: 22, overflow: 'hidden', background: C.MilkTeaSoft,
+        border: '1px solid #fff', ...(fill ? { minWidth: 0 } : { width: 220, flex: 'none' }),
+      }}
+    >
+      {/* 사진이 여러 장이면 큰 한 장 + 작은 두 장 */}
+      <div style={{ position: 'absolute', inset: 0, display: 'flex', gap: 2 }}>
+        <div style={{ flex: 1.6, minWidth: 0 }}><Thumb media={covers[0]} size={600} /></div>
+        {covers.length >= 3 && (
+          <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
+            <div style={{ flex: 1, minHeight: 0 }}><Thumb media={covers[1]} size={300} /></div>
+            <div style={{ flex: 1, minHeight: 0 }}><Thumb media={covers[2]} size={300} /></div>
+          </div>
+        )}
+      </div>
+      <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(to bottom, rgba(32,24,18,0.05) 35%, rgba(32,24,18,0.7))' }} />
+      <div style={{ position: 'absolute', top: 9, left: 9, display: 'flex', alignItems: 'center', gap: 4, borderRadius: 999, background: 'rgba(255,255,255,0.92)', padding: '4px 9px 4px 7px' }}>
+        <Icon name="Blossom" size={12} color={C.CoralPink} />
+        <span style={{ ...jua(11.5), color: C.CoralText }}>{t('web_memories_count', memory.items.length)}</span>
+      </div>
+      <div style={{ position: 'absolute', left: 12, right: 12, bottom: 10 }}>
+        <div style={{ ...jua(17, 1.2), color: '#fff' }}>{t('web_memories_years', memory.yearsAgo)}</div>
+        <div style={{ ...body(12, 1.3), color: 'rgba(255,255,255,0.88)' }}>{`${d.getFullYear()}. ${d.getMonth() + 1}. ${d.getDate()}.`}</div>
+      </div>
     </div>
   )
 }

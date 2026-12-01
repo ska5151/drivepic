@@ -4,7 +4,7 @@ import { Icon, type IconName } from '../icons'
 import { t } from '../strings'
 import { useAuth } from '../lib/auth'
 import { CalendarException, calendarErrorText, eventDays, type CalendarEvent, type EditScope, type EventDraft, type Holiday, type Repeat } from '../lib/calendar'
-import { daysBetween, monthOf, today as todayKey, WEEKDAYS } from '../lib/dates'
+import { addDays, daysBetween, monthOf, today as todayKey, WEEKDAYS } from '../lib/dates'
 import { useBack } from '../lib/back'
 import { BlossomLoader, OneLine, PinkButton, PmIconButton } from '../components/pm'
 import { GROUP_BAR_HEIGHT, GroupBar, GroupEmptyState, openGroupEditor } from '../components/GroupBar'
@@ -12,7 +12,7 @@ import { Thumb, useNavHeight } from '../components/gallery'
 import { useWide } from '../lib/layout'
 import { isOwner, others, useGroups, useSelectedGroup } from '../store/groups'
 import * as S from '../store/schedule'
-import { layoutWeek, type Segment } from '../lib/scheduleLogic'
+import { isTimed, layoutTimes, layoutWeek, weekStartOf, type Segment } from '../lib/scheduleLogic'
 import { dayMedia, useAlbum } from '../store/album'
 import type { Media } from '../lib/drive'
 import { EventEditorDialog, timeLabel } from './EventEditor'
@@ -33,6 +33,12 @@ const SMALL: Metrics = { header: 26, lane: 16, laneGap: 2, text: 9.5, num: 12.5,
 const BIG: Metrics = { header: 36, lane: 21, laneGap: 3, text: 12, num: 14.5, circle: 28, weekday: 13, icon: 11, dot: 6 }
 
 type Level = 'Hidden' | 'Half' | 'Full'
+/** 웹 배치 달력 보기: 월 · 주(시간 칸). 고른 보기는 기억해 둡니다. */
+type View = 'Month' | 'Week'
+const VIEW_KEY = 'uribom.scheduleView'
+/** 주간 보기 한 시간 높이(px) · 시간 칸 왼쪽 시각 표시 폭. */
+const HOUR = 48
+const GUTTER = 58
 type Label = { text: string; kind: 'DayOff' | 'Birthday' | 'Observance' }
 
 /** 날짜별 칸 글자: 공휴일 → 멤버 생일 → 쉬지 않는 기념일 순. */
@@ -61,7 +67,9 @@ export function ScheduleTab({ onOpenPhotos }: { onOpenPhotos: ((day: string) => 
   const rest = others(group, me)
   const memberEmails = rest.map((m) => m.email)
   const [level, setLevel] = useState<Level>('Hidden')
-  const [editor, setEditor] = useState<{ date: string; event: CalendarEvent | null; repeat: Repeat; template?: EventDraft; key: number } | null>(null)
+  const [editor, setEditor] = useState<{ date: string; event: CalendarEvent | null; repeat: Repeat; template?: EventDraft; time?: string; key: number } | null>(null)
+  const [view, setViewState] = useState<View>(() => (localStorage.getItem(VIEW_KEY) === 'Week' ? 'Week' : 'Month'))
+  const setView = (v: View) => { setViewState(v); localStorage.setItem(VIEW_KEY, v) }
   const [dir, setDir] = useState(0)
   const wide = useWide()
   const navH = useNavHeight()
@@ -103,6 +111,11 @@ export function ScheduleTab({ onOpenPhotos }: { onOpenPhotos: ((day: string) => 
     if (level === 'Hidden') setLevel('Half')
   }
   const changeMonth = (n: number) => { setDir(n); n > 0 ? S.nextMonth() : S.prevMonth() }
+  // 주간 보기는 웹 배치에서만(휴대폰은 칸이 좁아 월 달력 + 그날 시트)
+  const week = wide && view === 'Week'
+  const weekStart = weekStartOf(st.selected)
+  const move = (n: number) => (week ? S.selectDay(addDays(st.selected, n * 7)) : changeMonth(n))
+  const md = (k: string) => { const d = new Date(`${k}T00:00:00`); return `${d.getMonth() + 1}월 ${d.getDate()}일` }
   // 그날 시트(휴대폰) · 그날 창(웹)이 함께 쓰는 값
   const dayProps = {
     day: st.selected,
@@ -133,6 +146,7 @@ export function ScheduleTab({ onOpenPhotos }: { onOpenPhotos: ((day: string) => 
               <div style={{ display: 'flex', alignItems: 'flex-end' }}>
                 <span style={{ ...jua(wide ? 30 : 23, 1.1), color: C.Cocoa }}>{t('schedule_month', em)}</span>
                 <span style={{ ...jua(wide ? 15 : 13, 1.1), color: C.CocoaHint, marginLeft: 6, marginBottom: 2 }}>{t('schedule_year', ey)}</span>
+                {week && <span style={{ ...jua(15, 1.1), color: C.CocoaMuted, marginLeft: 12, marginBottom: 2 }}>{t('web_schedule_week_range', md(weekStart), md(addDays(weekStart, 6)))}</span>}
                 {/* 불러오는 중: 범례 자리를 차지하지 않도록 월 제목 옆에 작게 */}
                 {st.loading && <div style={{ transform: 'scale(0.45)', transformOrigin: 'left center', width: 30, height: 14, marginLeft: 4, marginBottom: 4, display: 'flex', alignItems: 'center' }}><BlossomLoader /></div>}
               </div>
@@ -143,8 +157,9 @@ export function ScheduleTab({ onOpenPhotos }: { onOpenPhotos: ((day: string) => 
                 big={wide}
               />
             </div>
-            <PmIconButton icon="ChevronRight" label={t('schedule_prev_month')} onClick={() => changeMonth(-1)} size={wide ? 40 : 32} iconSize={wide ? 18 : 15} background={wide ? C.Oat : 'transparent'} style={{ transform: 'rotate(180deg)' }} />
-            <PmIconButton icon="ChevronRight" label={t('schedule_next_month')} onClick={() => changeMonth(1)} size={wide ? 40 : 32} iconSize={wide ? 18 : 15} background={wide ? C.Oat : 'transparent'} />
+            {wide && <ViewToggle view={view} onChange={setView} />}
+            <PmIconButton icon="ChevronRight" label={week ? t('web_schedule_prev_week') : t('schedule_prev_month')} onClick={() => move(-1)} size={wide ? 40 : 32} iconSize={wide ? 18 : 15} background={wide ? C.Oat : 'transparent'} style={{ transform: 'rotate(180deg)' }} />
+            <PmIconButton icon="ChevronRight" label={week ? t('web_schedule_next_week') : t('schedule_next_month')} onClick={() => move(1)} size={wide ? 40 : 32} iconSize={wide ? 18 : 15} background={wide ? C.Oat : 'transparent'} />
             <button
               type="button"
               className="press"
@@ -179,20 +194,34 @@ export function ScheduleTab({ onOpenPhotos }: { onOpenPhotos: ((day: string) => 
           {wide ? (
             // 웹 배치: 왼쪽 큰 달력 + 오른쪽 그날 창(늘 열려 있음)
             <div style={{ flex: 1, minHeight: 0, display: 'flex', gap: 20, padding: '0 28px 28px 32px' }}>
-              <MonthCalendar
-                month={st.month}
-                dir={dir}
-                days={days}
-                selected={st.selected}
-                labels={labels}
-                photos={photos}
-                events={st.events}
-                tintOf={tintOf}
-                onDay={openDay}
-                onSwipe={changeMonth}
-                big
-                style={{ flex: 1, minWidth: 0 }}
-              />
+              {week ? (
+                <WeekCalendar
+                  weekStart={weekStart}
+                  selected={st.selected}
+                  labels={labels}
+                  photos={photos}
+                  events={st.events}
+                  tintOf={tintOf}
+                  onDay={openDay}
+                  onOpen={dayProps.onOpen}
+                  onCreateAt={(d, time) => { S.selectDay(d); setEditor({ date: d, event: null, repeat: 'None', time, key: Date.now() }) }}
+                />
+              ) : (
+                <MonthCalendar
+                  month={st.month}
+                  dir={dir}
+                  days={days}
+                  selected={st.selected}
+                  labels={labels}
+                  photos={photos}
+                  events={st.events}
+                  tintOf={tintOf}
+                  onDay={openDay}
+                  onSwipe={changeMonth}
+                  big
+                  style={{ flex: 1, minWidth: 0 }}
+                />
+              )}
               <DayPanel {...dayProps} />
             </div>
           ) : (
@@ -265,6 +294,7 @@ export function ScheduleTab({ onOpenPhotos }: { onOpenPhotos: ((day: string) => 
           editing={editor.event}
           initialRepeat={editor.repeat}
           template={editor.template}
+          initialTime={editor.time}
           busy={st.busy}
           onSave={async (d, scope: EditScope) => { if (await S.saveEvent(d, editor.event, scope)) setEditor(null) }}
           onDelete={async (scope) => { if (editor.event && (await S.deleteEvent(editor.event, scope))) setEditor(null) }}
@@ -289,6 +319,199 @@ function Legend({ names, showOther, showPhotos, big = false }: { names: string[]
       {names.map((n, i) => item(memberTint(i).accent, n.slice(0, LEGEND_NAME_MAX)))}
       {showOther && item(EventShared.accent, t('schedule_owner_other'))}
       {showPhotos && item(levelColor(3), t('schedule_legend_photo'), true)}
+    </div>
+  )
+}
+
+/** 월 · 주 보기 바꾸기(웹 배치). */
+function ViewToggle({ view, onChange }: { view: View; onChange: (v: View) => void }) {
+  return (
+    <div role="tablist" style={{ display: 'flex', gap: 2, borderRadius: 999, background: C.Oat, padding: 3, marginRight: 8 }}>
+      {([['Month', t('web_schedule_view_month')], ['Week', t('web_schedule_view_week')]] as const).map(([v, label]) => {
+        const on = view === v
+        return (
+          <button
+            key={v}
+            type="button"
+            role="tab"
+            aria-selected={on}
+            onClick={() => onChange(v)}
+            style={{ height: 34, minWidth: 46, borderRadius: 999, padding: '0 14px', background: on ? '#fff' : 'transparent', boxShadow: on ? '0 2px 6px rgba(225,170,150,0.3)' : 'none', ...jua(14), color: on ? C.Cocoa : C.CocoaMuted }}
+          >
+            {label}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+/** "오전 9시" · "오후 1시" · 0시는 "오전 12시". */
+function hourLabel(h: number): string {
+  const ap = h < 12 ? '오전' : '오후'
+  const n = h % 12 === 0 ? 12 : h % 12
+  return `${ap} ${n}시`
+}
+
+/** 분 → "오후 3:30"(일정 칸 안 시각). */
+function minuteLabel(min: number): string {
+  return timeLabel(`${Math.floor(min / 60) % 24}:${min % 60}`)
+}
+
+/**
+ * 웹 배치 주간 보기: 위에 날짜 머리 · 하루 종일 / 여러 날 일정 줄, 아래에 시간 칸(0~24시, 세로로 넘김).
+ * 일정을 누르면 고치기, 빈 시간을 누르면 그 시각(30분 단위)으로 새 일정을 만듭니다.
+ */
+function WeekCalendar({ weekStart, selected, labels, photos, events, tintOf, onDay, onOpen, onCreateAt }: {
+  weekStart: string; selected: string; labels: Map<string, Label[]>; photos: Map<string, Media[]>; events: CalendarEvent[]
+  tintOf: (e: CalendarEvent) => Tint; onDay: (d: string) => void; onOpen: (e: CalendarEvent) => void; onCreateAt: (day: string, time: string) => void
+}) {
+  const days = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i))
+  const today = todayKey()
+  const segments = useMemo(() => layoutWeek(weekStart, events.filter((e) => !isTimed(e))), [weekStart, events])
+  const lanes = segments.reduce((n, s) => Math.max(n, s.lane + 1), 0)
+  const blocks = useMemo(() => days.map((d) => layoutTimes(events, d)), [weekStart, events])
+  const scroller = useRef<HTMLDivElement>(null)
+  // 그 주 가장 이른 일정(없으면 오전 8시) 한 시간 앞으로 처음 위치를 맞춥니다.
+  useEffect(() => {
+    const first = Math.min(8 * 60, ...blocks.flat().map((b) => b.start))
+    scroller.current?.scrollTo({ top: Math.max(0, (first / 60 - 1) * HOUR - 12) })
+  }, [weekStart])
+  // 지금 시각 선(1분마다)
+  const [now, setNow] = useState(() => new Date())
+  useEffect(() => { const h = setInterval(() => setNow(new Date()), 60_000); return () => clearInterval(h) }, [])
+  const nowMin = now.getHours() * 60 + now.getMinutes()
+  const cols = `${GUTTER}px repeat(7, minmax(0, 1fr))`
+
+  return (
+    <div style={{ flex: 1, minWidth: 0, borderRadius: 24, background: '#fff', border: `1px solid ${C.Biscuit}`, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+      {/* 날짜 머리 */}
+      <div style={{ display: 'grid', gridTemplateColumns: cols, padding: '12px 10px 6px 0', flex: 'none' }}>
+        <div />
+        {days.map((d, i) => {
+          const on = d === selected
+          const isToday = d === today
+          const dayLabels = labels.get(d) ?? []
+          const dayOff = dayLabels.some((l) => l.kind === 'DayOff')
+          const color = dayOff ? C.HolidayRed : weekdayColor(i, C.Cocoa)
+          const count = photos.get(d)?.length ?? 0
+          return (
+            <div
+              key={d}
+              role="button"
+              data-day={d}
+              className={on ? undefined : 'hover-row'}
+              onClick={() => onDay(d)}
+              style={{
+                ['--hover-bg' as string]: C.Ivory, margin: '0 2px', borderRadius: 14, padding: '6px 4px 7px', cursor: 'pointer', minWidth: 0,
+                background: on ? C.Oat : 'transparent', border: on ? `1px solid ${C.Pebble}` : '1px solid transparent', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3,
+              }}
+            >
+              <span style={{ ...body(12.5, 1.1, true), color: weekdayColor(i, C.CocoaHint) }}>{WEEKDAYS[i]}</span>
+              <span style={{ position: 'relative', width: 32, height: 32, borderRadius: '50%', background: isToday ? C.CoralPink : 'transparent', display: 'flex', alignItems: 'center', justifyContent: 'center', ...jua(17), color: isToday ? '#fff' : color }}>
+                {Number(d.slice(8))}
+                {count > 0 && (
+                  <span title={t('schedule_sheet_photos', count)} style={{ position: 'absolute', right: -5, bottom: 0, width: 9, height: 9, borderRadius: 2.5, background: '#fff', padding: 1.5 }}>
+                    <span style={{ display: 'block', width: '100%', height: '100%', borderRadius: 1.5, background: levelColor(Math.max(1, levelOf(count))) }} />
+                  </span>
+                )}
+              </span>
+              {dayLabels.slice(0, 2).map((l) => (
+                <span key={l.text} title={l.text} style={{ maxWidth: '100%', display: 'flex', alignItems: 'center', gap: 2, color: l.kind === 'DayOff' ? C.HolidayRed : l.kind === 'Birthday' ? C.CoralText : C.CocoaHint }}>
+                  {l.kind === 'Birthday' && <Icon name="Cake" size={11} color={C.CoralText} />}
+                  <span className="one-line" style={{ ...body(11, 1.2, l.kind !== 'Observance') }}>{l.text}</span>
+                </span>
+              ))}
+            </div>
+          )
+        })}
+      </div>
+
+      {/* 하루 종일 · 여러 날 일정 */}
+      {lanes > 0 && (
+        <div style={{ display: 'grid', gridTemplateColumns: cols, padding: '2px 10px 6px 0', borderTop: `1px solid ${C.Divider}`, flex: 'none' }}>
+          <div style={{ ...body(11, 1.2), color: C.CocoaHint, textAlign: 'right', padding: '6px 8px 0 0' }}>{t('web_schedule_all_day_short')}</div>
+          <div style={{ gridColumn: '2 / span 7', position: 'relative', height: lanes * 26 + 4, marginTop: 4 }}>
+            {segments.map((sg) => {
+              const tint = tintOf(sg.event)
+              return (
+                <div
+                  key={sg.event.id + sg.start}
+                  role="button"
+                  className="press"
+                  title={sg.event.title}
+                  onClick={() => onOpen(sg.event)}
+                  style={{
+                    ['--press-scale' as string]: 0.98, position: 'absolute', top: sg.lane * 26, height: 22, cursor: 'pointer',
+                    left: `calc(${(sg.start / 7) * 100}% + ${sg.left ? 0 : 3}px)`, width: `calc(${((sg.end - sg.start + 1) / 7) * 100}% - ${(sg.left ? 0 : 3) + (sg.right ? 0 : 3)}px)`,
+                    borderRadius: `${sg.left ? 0 : 6}px ${sg.right ? 0 : 6}px ${sg.right ? 0 : 6}px ${sg.left ? 0 : 6}px`, background: tint.bg, display: 'flex', alignItems: 'center', overflow: 'hidden',
+                  }}
+                >
+                  {!sg.left && <span style={{ width: 3, height: '100%', background: tint.accent, flex: 'none' }} />}
+                  <span className="one-line" style={{ ...body(12, 1.2, true), color: tint.fg, padding: '0 7px' }}>{sg.event.title || t('schedule_untitled')}</span>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* 시간 칸 */}
+      <div ref={scroller} className="scroll" style={{ flex: 1, minHeight: 0, borderTop: `1px solid ${C.Divider}` }}>
+        <div style={{ display: 'grid', gridTemplateColumns: cols, position: 'relative', height: HOUR * 24 + 12, paddingRight: 10 }}>
+          <div style={{ position: 'relative' }}>
+            {Array.from({ length: 23 }, (_, i) => i + 1).map((h) => (
+              <span key={h} style={{ position: 'absolute', right: 8, top: h * HOUR - 7, ...body(10.5, 1.2), color: C.CocoaHint, whiteSpace: 'nowrap' }}>{hourLabel(h)}</span>
+            ))}
+          </div>
+          {days.map((d, i) => (
+            <div
+              key={d}
+              onClick={(e) => {
+                // 누른 곳의 시각(30분 단위)으로 새 일정
+                const y = e.clientY - e.currentTarget.getBoundingClientRect().top
+                const min = Math.max(0, Math.min(23 * 60 + 30, Math.floor((y / HOUR) * 2) * 30))
+                onCreateAt(d, `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`)
+              }}
+              style={{
+                position: 'relative', cursor: 'copy', borderLeft: `1px solid ${C.Divider}`,
+                background: d === selected ? 'rgba(247,238,228,0.45)' : 'transparent',
+                backgroundImage: `repeating-linear-gradient(to bottom, transparent 0, transparent ${HOUR - 1}px, ${C.Divider} ${HOUR - 1}px, ${C.Divider} ${HOUR}px)`,
+              }}
+            >
+              {blocks[i].map((b) => {
+                const tint = tintOf(b.event)
+                const h = ((b.end - b.start) / 60) * HOUR
+                const realEnd = Math.max(b.start, Math.round((b.event.end - b.event.start) / 60_000) + b.start)
+                return (
+                  <div
+                    key={b.event.id}
+                    role="button"
+                    className="press hover-lift"
+                    title={`${b.event.title} · ${minuteLabel(b.start)} ~ ${minuteLabel(Math.min(realEnd, 24 * 60 - 1))}`}
+                    onClick={(e) => { e.stopPropagation(); onOpen(b.event) }}
+                    style={{
+                      ['--press-scale' as string]: 0.98, position: 'absolute', top: (b.start / 60) * HOUR + 1, height: h - 3, cursor: 'pointer',
+                      left: `calc(${(b.col / b.cols) * 100}% + 3px)`, width: `calc(${100 / b.cols}% - 6px)`,
+                      borderRadius: 8, background: tint.bg, borderLeft: `3px solid ${tint.accent}`, padding: '3px 6px', overflow: 'hidden',
+                      display: 'flex', flexDirection: h >= HOUR * 0.9 ? 'column' : 'row', alignItems: h >= HOUR * 0.9 ? 'stretch' : 'center', gap: h >= HOUR * 0.9 ? 1 : 5,
+                    }}
+                  >
+                    <span className="one-line" style={{ ...body(12, 1.25, true), color: tint.fg }}>{b.event.title || t('schedule_untitled')}</span>
+                    <span className="one-line" style={{ ...body(10.5, 1.2), color: tint.fg, opacity: 0.8, flex: 'none' }}>{minuteLabel(b.start)}</span>
+                    {h >= HOUR * 1.4 && b.event.location && <span className="one-line" style={{ ...body(10.5, 1.2), color: tint.fg, opacity: 0.75 }}>{b.event.location}</span>}
+                  </div>
+                )
+              })}
+              {d === today && (
+                <div style={{ position: 'absolute', left: -1, right: 0, top: (nowMin / 60) * HOUR, height: 2, background: C.CoralDeep, pointerEvents: 'none', zIndex: 2 }}>
+                  <span style={{ position: 'absolute', left: -4, top: -4, width: 10, height: 10, borderRadius: '50%', background: C.CoralDeep }} />
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      </div>
     </div>
   )
 }

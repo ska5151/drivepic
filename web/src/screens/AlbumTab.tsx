@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { C } from '../theme'
+import { C, body, jua } from '../theme'
+import { Icon } from '../icons'
 import { t } from '../strings'
 import { useAuth } from '../lib/auth'
 import { DriveException, driveErrorMessage, accountInfo, type Folder, type FolderRef, type Media } from '../lib/drive'
@@ -8,10 +9,12 @@ import { BlossomLoader, ConfirmDialog, toast } from '../components/pm'
 import { GroupBar, GroupEmptyState, GroupNoticeCard, openGroupEditor } from '../components/GroupBar'
 import {
   AddFab, AlbumHeader, AlbumShortcutTiles, DateHeader, EmptyState, ErrorBlock, FolderAlbumCard, FolderSectionHeader, FolderSummaryCard, HighlightsRow,
-  LoadMoreFooter, LoadingBlock, MediaSectionHeader, MediaTile, MediaTypeChips, NoCardsBox, SelectionBottomBar, SelectionTopBar, SmallPill,
+  LoadMoreFooter, LoadingBlock, MediaSectionHeader, MemoriesRow, MediaTile, MediaTypeChips, NoCardsBox, SelectionBottomBar, SelectionTopBar, SmallPill,
   SortMenu, SpacePathRow, SpaceSectionTitle, TransferCard, dateGroups, gridColumnsFor, isNew, uploaderName, useNavHeight, wideMediaGap,
 } from '../components/gallery'
 import { CONTENT_MAX, useWide } from '../lib/layout'
+import { memoriesOn } from '../lib/memories'
+import { today as todayKey } from '../lib/dates'
 import {
   AddPhotosSheet, LocationPickerSheet, NewFolderSheet, RenameFolderDialog, RenameMediaDialog, ShareWithPersonDialog,
 } from '../components/gallerySheets'
@@ -90,6 +93,9 @@ export function AlbumTab({ active, dayFromSchedule, onBackToSchedule }: { active
   const [shareItems, setShareItems] = useState<{ id: string; name: string }[] | null>(null)
   const [freeBytes, setFreeBytes] = useState<number | null>(null)
   const [pull, setPull] = useState(0)
+  const [dropped, setDropped] = useState<{ files: File[]; key: number } | null>(null)
+  const [dragOver, setDragOver] = useState(false)
+  const dragDepth = useRef(0)
 
   // 앨범 탭으로 올 때마다 하트 · 댓글 표시와 댓글 모아보기 미리보기를 새로 받습니다.
   useEffect(() => {
@@ -135,7 +141,8 @@ export function AlbumTab({ active, dayFromSchedule, onBackToSchedule }: { active
   const rootTarget = () => (cur ? { ref: { id: cur.id, driveId: cur.driveId }, name: cur.name } : root ? { ref: { id: root.id, driveId: root.driveId }, name: root.name } : null)
   const crumbsPath = (name: string) => [...s.crumbs.map((c) => c.name), name].join(' / ')
 
-  const openAdd = () => {
+  const openAdd = (files?: File[]) => {
+    if (files?.length) setDropped({ files, key: Date.now() })
     setFabOpen(false)
     setAddTarget(rootTarget())
     accountInfo().then((i) => setFreeBytes(i.limitBytes !== undefined && i.usageBytes !== undefined ? i.limitBytes - i.usageBytes : null), () => setFreeBytes(null))
@@ -209,6 +216,40 @@ export function AlbumTab({ active, dayFromSchedule, onBackToSchedule }: { active
     A.setPrefs({ gridColumns: s.prefs.gridColumns + (e.deltaY < 0 ? -1 : 1) })
   }
 
+  // 파일 끌어다 놓기(PC): 탐색기에서 사진 · 동영상을 끌어 오면 지금 보는 폴더에 올리는 창을 엽니다.
+  // 사진 추가 창이 열려 있으면(창 위에 놓아도 여기로 올라옴) 그 창에 더합니다.
+  const canDrop = albumReady && !s.map && !anySel && !viewer && !feedOpen && !loc && !folderOpen
+  const hasFiles = (e: React.DragEvent) => [...e.dataTransfer.types].includes('Files')
+  const dropHandlers = {
+    onDragEnter: (e: React.DragEvent) => {
+      if (!canDrop || !hasFiles(e)) return
+      e.preventDefault()
+      dragDepth.current++
+      if (!addOpen) setDragOver(true)
+    },
+    onDragOver: (e: React.DragEvent) => {
+      if (!canDrop || !hasFiles(e)) return
+      e.preventDefault()
+      e.dataTransfer.dropEffect = 'copy'
+    },
+    onDragLeave: () => {
+      dragDepth.current = Math.max(0, dragDepth.current - 1)
+      if (dragDepth.current === 0) setDragOver(false)
+    },
+    onDrop: (e: React.DragEvent) => {
+      dragDepth.current = 0
+      setDragOver(false)
+      if (!canDrop || !hasFiles(e)) return
+      e.preventDefault()
+      const all = [...e.dataTransfer.files]
+      const files = all.filter(A.isMediaFile)
+      if (!files.length) return toast(t('web_drop_none'))
+      if (files.length < all.length) toast(t('web_upload_skipped', all.length - files.length))
+      if (addOpen) setDropped({ files, key: Date.now() })
+      else openAdd(files)
+    },
+  }
+
   const showFab = !anySel && !v.loading && !s.map && albumReady
   const wide = useWide()
   const navH = useNavHeight()
@@ -225,6 +266,8 @@ export function AlbumTab({ active, dayFromSchedule, onBackToSchedule }: { active
   // 공간 홈 머리에 보여 줄 멤버(나 → 넣은 순서)
   const headerMembers = group ? [...group.members].sort((a, b) => (a.email === me ? -1 : b.email === me ? 1 : 0)).map((m) => ({ email: m.email, name: m.displayName })) : []
   const sum = A.mapSummary(s)
+  // 그때 오늘: 지난해 같은 날 찍은 사진(앨범 전체에서)
+  const memories = useMemo(() => memoriesOn(s.spaceMedia, todayKey()), [s.spaceMedia])
   const spacePhotos = s.spaceMedia.filter((m) => !m.isVideo).length
   const spaceVideos = s.spaceMedia.length - spacePhotos
 
@@ -347,7 +390,7 @@ export function AlbumTab({ active, dayFromSchedule, onBackToSchedule }: { active
   const caps = selFolders.length === 1 ? s.capabilities[selFolders[0].id] : undefined
 
   return (
-    <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', background: C.Cream, paddingTop: 'var(--safe-t)' }}>
+    <div {...dropHandlers} style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', background: C.Cream, paddingTop: 'var(--safe-t)' }}>
       {anySel && (
         <SelectionTopBar
           text={selCount === 0 ? t('gallery_screen_007') : s.folderSelectionMode ? t('gallery_screen_008', selCount) : t('gallery_screen_009', selCount)}
@@ -456,6 +499,12 @@ export function AlbumTab({ active, dayFromSchedule, onBackToSchedule }: { active
                   onOpen: () => { loadFeed(); setFeedOpen(true) },
                 }}
               />
+              {memories.length > 0 && (
+                <>
+                  <SpaceSectionTitle title={t('web_memories_title')} desc={t('web_memories_desc')} />
+                  <MemoriesRow memories={memories} onOpen={A.openDay} />
+                </>
+              )}
             </>
           )}
           {content()}
@@ -476,7 +525,7 @@ export function AlbumTab({ active, dayFromSchedule, onBackToSchedule }: { active
         />
       )}
 
-      {showFab && <AddFab expanded={fabOpen} bottom={wide ? 32 : navH + 16} onToggle={() => setFabOpen(!fabOpen)} onNewFolder={openFolderSheet} onAddPhotos={openAdd} />}
+      {showFab && <AddFab expanded={fabOpen} bottom={wide ? 32 : navH + 16} onToggle={() => setFabOpen(!fabOpen)} onNewFolder={openFolderSheet} onAddPhotos={() => openAdd()} />}
 
       {s.selectionMode && (
         <SelectionBottomBar
@@ -505,9 +554,11 @@ export function AlbumTab({ active, dayFromSchedule, onBackToSchedule }: { active
       )}
 
       {s.transfer && <TransferCard progress={s.transfer} onCancel={A.cancelTransfer} bottom={overlayBottom} />}
+      {dragOver && <DropZone target={rootTarget()?.name ?? ''} />}
 
       <AddPhotosSheet
         open={addOpen}
+        incoming={dropped}
         targetPath={addTarget ? crumbsPathFor(s, addTarget) : ''}
         lowSpaceText={freeBytes !== null && freeBytes < 1024 ** 3 ? t('gallery_screen_018', freeBytes < 1024 ** 3 ? `${Math.max(0, Math.floor(freeBytes / 1024 / 1024))}MB` : `${(freeBytes / 1024 ** 3).toFixed(1)}GB`) : null}
         onChangeLocation={() => openLocation('Add')}
@@ -600,6 +651,25 @@ export function AlbumTab({ active, dayFromSchedule, onBackToSchedule }: { active
         <RenameFolderDialog initial={renameFolder.name} onClose={() => setRenameFolder(null)} onSave={(val) => { const f = renameFolder; setRenameFolder(null); A.renameFolder(f, val) }} />
       )}
       {shareItems && <ShareWithPersonDialog items={shareItems} onClose={() => setShareItems(null)} onShared={A.clearSelection} />}
+    </div>
+  )
+}
+
+/** 파일을 끌고 있는 동안 앨범 위에 보이는 "여기에 놓기" 안내. */
+function DropZone({ target }: { target: string }) {
+  return (
+    <div
+      className="fade-in"
+      style={{
+        position: 'absolute', inset: 14, zIndex: 60, pointerEvents: 'none', borderRadius: 28, border: `3px dashed ${C.CoralPink}`,
+        background: 'rgba(255,244,246,0.9)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 12,
+      }}
+    >
+      <div style={{ width: 84, height: 84, borderRadius: 28, background: '#fff', boxShadow: '0 6px 20px rgba(232,108,132,0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <Icon name="CloudUpload" size={42} color="#E86C84" />
+      </div>
+      <div style={{ ...jua(22, 1.3), color: C.Cocoa }}>{t('web_drop_title')}</div>
+      <div style={{ ...body(14.5, 1.5), color: C.CocoaMuted, textAlign: 'center', padding: '0 24px', wordBreak: 'keep-all' }}>{t('web_drop_desc', target)}</div>
     </div>
   )
 }

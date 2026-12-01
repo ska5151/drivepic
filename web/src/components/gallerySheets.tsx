@@ -14,13 +14,24 @@ import { CountPill, DurationChip } from './gallery'
 // region 사진 추가
 
 /** 07 사진 추가: 웹은 기기 파일 고르기(여러 장) → 미리보기 → 올리기. */
-export function AddPhotosSheet({ open, targetPath, lowSpaceText, onChangeLocation, onNewFolder, onConfirm, onClose }: {
-  open: boolean; targetPath: string; lowSpaceText?: string | null; onChangeLocation: () => void; onNewFolder: () => void; onConfirm: (files: File[]) => void; onClose: () => void
+export function AddPhotosSheet({ open, incoming, targetPath, lowSpaceText, onChangeLocation, onNewFolder, onConfirm, onClose }: {
+  open: boolean; incoming?: { files: File[]; key: number } | null; targetPath: string; lowSpaceText?: string | null
+  onChangeLocation: () => void; onNewFolder: () => void; onConfirm: (files: File[]) => void; onClose: () => void
 }) {
   const [files, setFiles] = useState<File[]>([])
   const [selected, setSelected] = useState<Set<number>>(new Set())
   const input = useRef<HTMLInputElement>(null)
   useEffect(() => { if (!open) { setFiles([]); setSelected(new Set()) } }, [open])
+  /** 고른(또는 끌어다 놓은) 파일을 더하고 모두 고른 상태로(한 번에 100개까지). */
+  const add = (more: File[]) => {
+    const list = more.slice(0, Math.max(0, 100 - files.length))
+    if (!list.length) return
+    const start = files.length
+    setFiles([...files, ...list])
+    setSelected(new Set([...selected, ...list.map((_, i) => start + i)]))
+  }
+  // 앨범에 파일을 끌어다 놓으면 그 파일을 넣은 채로 열립니다.
+  useEffect(() => { if (open && incoming) add(incoming.files) }, [open, incoming?.key])
   const urls = useMemo(() => files.map((f) => URL.createObjectURL(f)), [files])
   useEffect(() => () => urls.forEach((u) => URL.revokeObjectURL(u)), [urls])
   const pick = () => input.current?.click()
@@ -51,12 +62,9 @@ export function AddPhotosSheet({ open, targetPath, lowSpaceText, onChangeLocatio
         multiple
         hidden
         onChange={(e) => {
-          const list = [...(e.target.files ?? [])].slice(0, 100)
+          const list = [...(e.target.files ?? [])]
           e.target.value = ''
-          if (!list.length) return
-          const start = files.length
-          setFiles([...files, ...list])
-          setSelected(new Set([...selected, ...list.map((_, i) => start + i)]))
+          add(list)
         }}
       />
       <div style={{ display: 'flex', gap: 6 }}>
