@@ -7,6 +7,7 @@ import { grantTargets, resourceChanged } from './lib/groupLogic'
 import { browserInfo } from './lib/browser'
 import { birthdaysIn, dDayText, gridDays, isTimed, layoutTimes, layoutWeek, ownerOf, weekStartOf } from './lib/scheduleLogic'
 import { memoriesOn } from './lib/memories'
+import { buildZip, crc32, splitParts, uniqueNames, zipEntry } from './lib/zip'
 import type { Media } from './lib/drive'
 
 const at = (day: string, h = 0, m = 0) => { const d = new Date(`${day}T00:00:00`); d.setHours(h, m); return d.getTime() }
@@ -211,5 +212,37 @@ describe('N년 전 오늘', () => {
   it('윤년이 아닌 해 2월 28일에는 2월 29일 사진도 보여 줍니다', () => {
     expect(memoriesOn([m('a', '2024-02-29'), m('b', '2025-02-28')], '2027-02-28').map((x) => x.day)).toEqual(['2025-02-28', '2024-02-29'])
     expect(memoriesOn([m('a', '2024-02-29')], '2028-02-28')).toEqual([])
+  })
+})
+
+describe('zip 묶기', () => {
+  it('CRC-32 가 표준 값과 같습니다', () => {
+    expect(crc32(new TextEncoder().encode('123456789'))).toBe(0xcbf43926)
+    expect(crc32(new Uint8Array())).toBe(0)
+  })
+  it('같은 이름은 (2) · (3) 을 붙이고, 쓸 수 없는 글자는 바꿉니다', () => {
+    expect(uniqueNames(['a.jpg', 'A.jpg', 'a.jpg', 'b/c.png', ''])).toEqual(['a.jpg', 'A (2).jpg', 'a (3).jpg', 'b_c.png', 'file'])
+  })
+  it('크기 · 개수 한도로 묶음을 나눕니다', () => {
+    expect(splitParts([5, 5, 5, 20, 1], (x) => x, 10, 100)).toEqual([[5, 5], [5], [20], [1]])
+    expect(splitParts([1, 1, 1], (x) => x, 10, 2)).toEqual([[1, 1], [1]])
+  })
+  it('zip 구조(로컬 머리 · 중앙 디렉터리 · 끝 머리)가 맞습니다', async () => {
+    const files = [['봄 사진.jpg', 'hello'], ['b.txt', 'world!!']] as const
+    const entries = await Promise.all(files.map(([n, d]) => zipEntry(n, new Blob([d]), new Date(2026, 11, 1, 10, 30, 20))))
+    const zip = new Uint8Array(await buildZip(entries).arrayBuffer())
+    const v = new DataView(zip.buffer)
+    const end = zip.length - 22
+    expect(v.getUint32(end, true)).toBe(0x06054b50)
+    expect(v.getUint16(end + 10, true)).toBe(2)
+    const cdOffset = v.getUint32(end + 16, true)
+    expect(v.getUint32(cdOffset, true)).toBe(0x02014b50)
+    // 두 번째 항목의 로컬 머리 위치 → 이름 · 내용
+    const nameLen1 = new TextEncoder().encode('봄 사진.jpg').length
+    const second = 30 + nameLen1 + 5
+    expect(v.getUint32(second, true)).toBe(0x04034b50)
+    expect(v.getUint32(second + 14, true)).toBe(crc32(new TextEncoder().encode('world!!')))
+    expect(new TextDecoder().decode(zip.slice(second + 30, second + 30 + 5))).toBe('b.txt')
+    expect(new TextDecoder().decode(zip.slice(30 + nameLen1, 30 + nameLen1 + 5))).toBe('hello')
   })
 })

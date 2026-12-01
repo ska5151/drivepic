@@ -39,7 +39,7 @@ export function Thumb({ media, size = 600, style }: { media: Media; size?: numbe
 }
 
 /** 짧게 누르기 · 길게 누르기(0.45초, 손가락이 움직이면 취소) · 우클릭. */
-export function usePress(onClick: () => void, onLongPress: () => void) {
+export function usePress(onClick: (e: React.MouseEvent) => void, onLongPress: () => void) {
   const timer = useRef<number | undefined>(undefined)
   const fired = useRef(false)
   const start = useRef<{ x: number; y: number } | null>(null)
@@ -62,7 +62,7 @@ export function usePress(onClick: () => void, onLongPress: () => void) {
     onPointerCancel: clear,
     onPointerLeave: clear,
     onContextMenu: (e: React.MouseEvent) => { e.preventDefault(); if (!fired.current) { fired.current = true; clear(); onLongPress() } },
-    onClick: () => { if (fired.current) { fired.current = false; return } onClick() },
+    onClick: (e: React.MouseEvent) => { if (fired.current) { fired.current = false; return } onClick(e) },
   }
 }
 
@@ -145,7 +145,7 @@ function MarkBadge({ mark, small }: { mark: PhotoMark; small: boolean }) {
 /** 사진 · 동영상 타일(1:1). 선택 모드면 오른쪽 위 체크, 동영상이면 길이 칩, 왼쪽 아래 올린 사람. */
 export function MediaTile({
   media, selectionMode, selected, onClick, onLongPress, columns, mark, showUploader = true,
-}: { media: Media; selectionMode: boolean; selected: boolean; onClick: () => void; onLongPress: () => void; columns: number; mark?: PhotoMark; showUploader?: boolean }) {
+}: { media: Media; selectionMode: boolean; selected: boolean; onClick: (e: React.MouseEvent) => void; onLongPress: () => void; columns: number; mark?: PhotoMark; showUploader?: boolean }) {
   const radius = mediaTileRadius(columns)
   const press = usePress(onClick, onLongPress)
   const uploader = showUploader && !selectionMode
@@ -204,7 +204,7 @@ function folderBadges(f: Folder, p: FolderPreview | undefined, compact: boolean)
 /** 폴더 앨범 카드: 정사각형 커버(0장 일러스트 · 1~2장 단일 · 3장 콜라주) + 이름 · 개수. */
 export function FolderAlbumCard({
   folder, preview, tintIndex, selectionMode, selected, showBadge, compact, onClick, onLongPress,
-}: { folder: Folder; preview?: FolderPreview; tintIndex: number; selectionMode: boolean; selected: boolean; showBadge: boolean; compact: boolean; onClick: () => void; onLongPress: () => void }) {
+}: { folder: Folder; preview?: FolderPreview; tintIndex: number; selectionMode: boolean; selected: boolean; showBadge: boolean; compact: boolean; onClick: (e: React.MouseEvent) => void; onLongPress: () => void }) {
   const tint = FolderTints[tintIndex % FolderTints.length]
   const radius = compact ? 14 : 20
   const covers = preview?.covers ?? []
@@ -652,6 +652,7 @@ export function MediaTypeChips({ selected, onSelect }: { selected: string; onSel
 export function MediaSectionHeader({ title, count, orderLabel, selectLabel, columnsLabel, onOrder, onSelect, onColumns }: {
   title: string; count: number; orderLabel: string; selectLabel: string; columnsLabel: string; onOrder: () => void; onSelect: () => void; onColumns: () => void
 }) {
+  const wide = useWide()
   return (
     <div style={{ display: 'flex', alignItems: 'center', padding: '22px 16px 10px' }}>
       <div style={{ flex: 1, display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
@@ -660,7 +661,7 @@ export function MediaSectionHeader({ title, count, orderLabel, selectLabel, colu
       </div>
       <div style={{ display: 'flex', gap: 6 }}>
         <PillChip text={`${orderLabel} ▾`} onClick={onOrder} background={C.Oat} color={C.MilkTeaText} />
-        <PillChip text={selectLabel} onClick={onSelect} background={C.CoralSoft} color="#B8475F" />
+        <PillChip text={selectLabel} onClick={onSelect} background={C.CoralSoft} color="#B8475F" title={wide ? t('web_select_tip') : undefined} />
         <PillChip text={columnsLabel} onClick={onColumns} background={C.Oat} color={C.MilkTeaText} />
       </div>
     </div>
@@ -767,11 +768,14 @@ export function LoadMoreFooter() {
 
 /** 선택 모드 상단 바: × · N개 선택 · 전체 선택. */
 export function SelectionTopBar({ text, allSelected, onClose, onSelectAll }: { text: string; allSelected: boolean; onClose: () => void; onSelectAll: () => void }) {
+  // 웹 배치: 마우스 · 키보드로 고르는 방법을 제목 옆에 알려 줍니다.
+  const wide = useWide()
   return (
     <>
-      <div style={{ height: 62, background: C.Cream, padding: '0 12px', display: 'flex', alignItems: 'center', gap: 8, flex: 'none' }}>
+      <div style={{ height: 62, background: C.Cream, padding: wide ? '0 24px 0 12px' : '0 12px', display: 'flex', alignItems: 'center', gap: 8, flex: 'none' }}>
         <PmIconButton icon="Close" label={t('gallery_chrome_004')} onClick={onClose} iconSize={18} />
-        <OneLine text={text} style={{ ...jua(19, 1.2), color: C.Cocoa, flex: 1 }} />
+        <OneLine text={text} style={{ ...jua(19, 1.2), color: C.Cocoa, flex: wide ? 'none' : 1 }} />
+        {wide && <OneLine text={t('web_select_hint')} style={{ ...body(12.5, 1.3), color: C.CocoaHint, flex: 1, marginLeft: 10 }} />}
         <button
           type="button"
           className="press"

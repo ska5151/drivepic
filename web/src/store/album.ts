@@ -1,7 +1,9 @@
 import { create } from 'zustand'
 import * as drive from '../lib/drive'
 import type { Folder, FolderPreview, FolderRef, Media, MediaOrder } from '../lib/drive'
-import { dayKey } from '../lib/dates'
+import { dayKey, today } from '../lib/dates'
+import { isWide } from '../lib/layout'
+import { buildZip, splitParts, uniqueNames, zipEntry, type ZipEntry } from '../lib/zip'
 import { t } from '../strings'
 import { toast } from '../components/pm'
 import { selectedGroup, useGroups } from './groups'
@@ -472,11 +474,16 @@ export function setPrefs(patch: Partial<Prefs>) {
 
 // region 선택
 
+/** Shift+클릭 범위 선택의 기준(마지막으로 하나 고른 사진). */
+let anchorId: string | null = null
+
 export function longPressMedia(m: Media) {
+  anchorId = m.id
   set((s) => ({ selectionMode: true, selected: s.selected.includes(m.id) ? s.selected : [...s.selected, m.id], folderSelectionMode: false, selectedFolders: [] }))
 }
 
 export function toggleMedia(m: Media) {
+  anchorId = m.id
   set((s) => {
     const next = s.selected.includes(m.id) ? s.selected.filter((x) => x !== m.id) : [...s.selected, m.id]
     return { selected: next, selectionMode: next.length > 0 }
@@ -513,11 +520,40 @@ export function longPressFolder(f: Folder) {
   loadCapabilities(f.id)
 }
 
+/**
+ * Shift+클릭: 기준 사진부터 [m] 까지([list] 순서) 모두 고른 것에 더합니다. 기준이 없으면 [m] 하나만 고릅니다.
+ */
+export function selectRange(m: Media, list: Media[]) {
+  const a = anchorId ? list.findIndex((x) => x.id === anchorId) : -1
+  const b = list.findIndex((x) => x.id === m.id)
+  if (a < 0 || b < 0) return get().selectionMode ? toggleMedia(m) : longPressMedia(m)
+  const ids = list.slice(Math.min(a, b), Math.max(a, b) + 1).map((x) => x.id)
+  set((s) => ({ selectionMode: true, selected: [...new Set([...s.selected, ...ids])], folderSelectionMode: false, selectedFolders: [] }))
+}
+
+/** Ctrl+A: 폴더를 고르는 중이면 폴더 전부, 아니면 지금 보이는 사진 전부(없으면 폴더 전부)를 고릅니다. */
+export function selectEverything() {
+  const s = get()
+  const v = view(s)
+  if ((s.folderSelectionMode || !v.media.length) && v.folders.length) {
+    set({ folderSelectionMode: true, selectedFolders: v.folders.map((f) => f.id), selectionMode: false, selected: [] })
+  } else if (v.media.length) {
+    set({ selectionMode: true, selected: v.media.map((m) => m.id), folderSelectionMode: false, selectedFolders: [] })
+  }
+}
+
+/** Ctrl+클릭: 폴더를 하나씩 더하거나 뺍니다(고르는 중이 아니면 고르기 시작). */
+export function toggleFolderSelection(f: Folder) {
+  if (get().folderSelectionMode) toggleFolder(f.id)
+  else longPressFolder(f)
+}
+
 function toggleFolder(id: string) {
   set((s) => ({ selectedFolders: s.selectedFolders.includes(id) ? s.selectedFolders.filter((x) => x !== id) : [...s.selectedFolders, id] }))
 }
 
 export function clearSelection() {
+  anchorId = null
   set({ selectionMode: false, selected: [], folderSelectionMode: false, selectedFolders: [] })
 }
 
@@ -694,9 +730,64 @@ export function cancelTransfer() {
 }
 
 /** 원본을 이 기기로 내려받습니다(브라우저 다운로드). */
+/** 브라우저 다운로드로 파일 하나를 내려 줍니다. */
+function downloadBlob(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = name
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 60_000)
+}
+
+/** zip 이름: 지금 보는 폴더(없으면 앨범) 이름 + 오늘 날짜. 1GB 넘게 나뉘면 _1 · _2 … */
+function zipName(part: number, parts: number): string {
+  const s = get()
+  const base = (current(s)?.name ?? s.crumbs[0]?.name ?? t('app_name')).replace(/[\\/:*?"<>|]/g, '_').trim() || t('app_name')
+  return `${base}_${today()}${parts > 1 ? `_${part + 1}` : ''}.zip`
+}
+
+/**
+ * PC(웹 배치)에서 여러 개를 저장하면 파일마다 다운로드 창이 뜨지 않게 zip 하나로 묶습니다(1GB 마다 나눔).
+ * 휴대폰은 사진 앱에서 바로 보이도록 지금처럼 하나씩 받습니다.
+ */
+async function saveAsZip(items: Media[]) {
+  transferAbort = new AbortController()
+  const signal = transferAbort.signal
+  const parts = splitParts(items, (m) => m.sizeBytes ?? 0)
+  const names = uniqueNames(items.map((m) => m.name))
+  const nameOf = new Map(items.map((m, i) => [m, names[i]]))
+  let done = 0
+  const progress = (frac = 0) => set({ transfer: { kind: 'Save', total: items.length, done, fraction: (done + frac) / items.length, targetName: zipName(0, 1), toDrive: false } })
+  progress()
+  try {
+    for (let p = 0; p < parts.length && !signal.aborted; p++) {
+      const entries: ZipEntry[] = []
+      for (const m of parts[p]) {
+        if (signal.aborted) break
+        const blob = await drive.downloadBlob(m.id, signal)
+        entries.push(await zipEntry(nameOf.get(m)!, blob, new Date(m.createdTime ?? Date.now())))
+        done++
+        progress()
+      }
+      if (signal.aborted) break
+      downloadBlob(buildZip(entries), zipName(p, parts.length))
+    }
+    toast(signal.aborted ? (done > 0 ? t('transfer_service_013', done) : t('transfer_service_014')) : t('web_saved_zip', zipName(0, 1), done))
+  } catch (e) {
+    if (!signal.aborted) showError(e)
+    else toast(done > 0 ? t('transfer_service_013', done) : t('transfer_service_014'))
+  } finally {
+    set({ transfer: null })
+  }
+}
+
 export async function saveToDevice(items: Media[]) {
   if (!items.length) return
   clearSelection()
+  if (items.length > 1 && isWide()) return saveAsZip(items)
   transferAbort = new AbortController()
   const signal = transferAbort.signal
   let done = 0
@@ -704,15 +795,7 @@ export async function saveToDevice(items: Media[]) {
   try {
     for (const m of items) {
       if (signal.aborted) break
-      const blob = await drive.downloadBlob(m.id, signal)
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = m.name
-      document.body.appendChild(a)
-      a.click()
-      a.remove()
-      setTimeout(() => URL.revokeObjectURL(url), 10_000)
+      downloadBlob(await drive.downloadBlob(m.id, signal), m.name)
       done++
       set({ transfer: { kind: 'Save', total: items.length, done, fraction: done / items.length, targetName: t('web_downloads'), toDrive: false } })
     }

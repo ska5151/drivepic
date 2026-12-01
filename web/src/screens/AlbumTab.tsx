@@ -6,7 +6,7 @@ import { useAuth } from '../lib/auth'
 import { DriveException, driveErrorMessage, accountInfo, type Folder, type FolderRef, type Media } from '../lib/drive'
 import { useBack } from '../lib/back'
 import { BlossomLoader, ConfirmDialog, toast } from '../components/pm'
-import { GroupBar, GroupEmptyState, GroupNoticeCard, openGroupEditor } from '../components/GroupBar'
+import { GroupBar, GroupEmptyState, GroupNoticeCard, openGroupEditor, useGroupUi } from '../components/GroupBar'
 import {
   AddFab, AlbumHeader, AlbumShortcutTiles, DateHeader, EmptyState, ErrorBlock, FolderAlbumCard, FolderSectionHeader, FolderSummaryCard, HighlightsRow,
   LoadMoreFooter, LoadingBlock, MediaSectionHeader, MemoriesRow, MediaTile, MediaTypeChips, NoCardsBox, SelectionBottomBar, SelectionTopBar, SmallPill,
@@ -332,7 +332,7 @@ export function AlbumTab({ active, dayFromSchedule, onBackToSchedule }: { active
                 selected={s.selectedFolders.includes(f.id)}
                 showBadge
                 compact={!wide && folderCols === 3}
-                onClick={() => A.openFolder(f)}
+                onClick={(e) => (e.ctrlKey || e.metaKey || e.shiftKey ? A.toggleFolderSelection(f) : A.openFolder(f))}
                 onLongPress={() => A.longPressFolder(f)}
               />
             ))}
@@ -369,7 +369,13 @@ export function AlbumTab({ active, dayFromSchedule, onBackToSchedule }: { active
                       mark={marks[m.id]}
                       selectionMode={s.selectionMode}
                       selected={s.selected.includes(m.id)}
-                      onClick={() => (s.selectionMode ? A.toggleMedia(m) : setViewer({ id: m.id, source: 'grid' }))}
+                      onClick={(e) => {
+                        // PC: Shift+클릭 범위 선택, Ctrl(⌘)+클릭 하나씩 더하기. 그 밖에는 고르는 중이면 고르기, 아니면 크게 보기.
+                        if (e.shiftKey) A.selectRange(m, v.media)
+                        else if (e.ctrlKey || e.metaKey) (s.selectionMode ? A.toggleMedia(m) : A.longPressMedia(m))
+                        else if (s.selectionMode) A.toggleMedia(m)
+                        else setViewer({ id: m.id, source: 'grid' })
+                      }}
                       onLongPress={() => A.longPressMedia(m)}
                     />
                   ))}
@@ -388,6 +394,27 @@ export function AlbumTab({ active, dayFromSchedule, onBackToSchedule }: { active
   const selMedia = v.media.filter((m) => s.selected.includes(m.id))
   const selFolders = v.folders.filter((f) => s.selectedFolders.includes(f.id))
   const caps = selFolders.length === 1 ? s.capabilities[selFolders[0].id] : undefined
+
+  // 키보드(PC): Ctrl+A 전체 고르기, Delete · Backspace 고른 것 지우기(확인 창). 글 입력 중이거나 다른 창이 떠 있으면 무시합니다.
+  const groupUi = useGroupUi()
+  const keysBlocked = !active || !!viewer || addOpen || folderOpen || !!loc || feedOpen || sortOpen || !!confirmMedia || !!confirmFolders
+    || !!renameMedia || !!renameFolder || !!shareItems || groupUi.picker || !!groupUi.editor || !albumReady || s.map
+  useEffect(() => {
+    if (keysBlocked) return
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable="true"]')) return
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.code === 'KeyA') {
+        if (!v.media.length && !v.folders.length) return
+        e.preventDefault()
+        A.selectEverything()
+      } else if ((e.key === 'Delete' || e.key === 'Backspace') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (selMedia.length) { e.preventDefault(); setConfirmMedia(selMedia) }
+        else if (selFolders.length && caps?.canTrash !== false) { e.preventDefault(); setConfirmFolders(selFolders) }
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
 
   return (
     <div {...dropHandlers} style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', background: C.Cream, paddingTop: 'var(--safe-t)' }}>

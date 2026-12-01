@@ -87,12 +87,13 @@ export function PmIconButton({
 
 /** 둥근 알약 모양 작은 칩 버튼(정렬 · 선택 · 열 바꾸기). */
 export function PillChip({
-  text, onClick, background, color, textStyle, padding = '7px 11px', style, children,
-}: Base & { text?: string; onClick: () => void; background: string; color: string; textStyle?: CSSProperties; padding?: string; children?: ReactNode }) {
+  text, onClick, background, color, textStyle, padding = '7px 11px', title, style, children,
+}: Base & { text?: string; onClick: () => void; background: string; color: string; textStyle?: CSSProperties; padding?: string; title?: string; children?: ReactNode }) {
   return (
     <button
       type="button"
       className="press"
+      title={title}
       onClick={onClick}
       style={{ borderRadius: 999, background, color, padding, whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 4, flex: 'none', ...jua(12), ...textStyle, ...style }}
     >

@@ -42,6 +42,10 @@ export const W = {
   web_drop_title: '여기에 놓아 올리기',
   web_drop_desc: "'%1$s' 폴더에 사진·동영상을 올려요",
   web_drop_none: '사진·동영상 파일만 올릴 수 있어요',
+  // 여러 장 zip 저장 · 마우스 · 키보드 선택
+  web_saved_zip: "%2$s개를 '%1$s' 으로 묶어 다운로드 폴더에 저장했어요",
+  web_select_hint: 'Shift+클릭 범위 선택 · Ctrl+클릭 하나씩 · Ctrl+A 전체 · Delete 삭제',
+  web_select_tip: 'Ctrl+클릭으로 하나씩, Shift+클릭으로 범위를 고를 수도 있어요',
   // 사진 뷰어 아래 썸네일 줄
   web_filmstrip: '사진 목록',
   // N년 전 오늘
