@@ -4,6 +4,7 @@ import './styles.css'
 import { App } from './App'
 import { openInPreferredBrowser } from './lib/browser'
 import './lib/install'
+import './lib/viewport'
 
 /**
  * 미디어 서비스 워커(public/media-sw.js)를 켭니다. 원본 사진 · 동영상 주소가 이 워커를 거쳐야 하므로,
