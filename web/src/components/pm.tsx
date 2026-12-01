@@ -5,6 +5,7 @@ import { C, body, jua, mono } from '../theme'
 import { Icon, type IconName } from '../icons'
 import { t } from '../strings'
 import { useBack } from '../lib/back'
+import { useWide } from '../lib/layout'
 
 /** 공통 컴포넌트(예전 안드로이드 ui/common/PmComponents.kt 와 같은 크기 · 색 · 모서리). */
 
@@ -177,13 +178,38 @@ export function Overlay({ children }: { children: ReactNode }) {
 /**
  * 화면 아래에서 올라오는 시트(위쪽 32px 라운드). 바깥을 누르거나 뒤로 가기로 닫힙니다.
  * [topOffset] 을 주면 그 높이부터 화면 끝까지 채웁니다.
+ * 웹(PC) 배치에서는 화면 가운데 뜨는 창(최대 520px)으로 보여 줍니다.
  */
 export function Sheet({
   open, onClose, children, topOffset, padding = '18px 18px 30px', spacing = 14, scrim = 'rgba(74,50,36,0.38)', style,
 }: Base & { open: boolean; onClose: () => void; children: ReactNode; topOffset?: number; padding?: string; spacing?: number; scrim?: string }) {
   useBack(open, onClose)
   const z = useLayer(open)
+  const wide = useWide()
   if (!open) return null
+  if (wide) {
+    return (
+      <Overlay>
+        <div
+          className="fade-in"
+          onClick={onClose}
+          style={{ position: 'absolute', inset: 0, zIndex: z, background: 'rgba(74,50,36,0.38)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 32 }}
+        >
+          <div
+            className="pop sheet-card"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: '100%', maxWidth: 520, maxHeight: '86%', height: topOffset === undefined ? undefined : 'min(720px, 86%)',
+              background: C.Cream, borderRadius: 32, boxShadow: '0 18px 60px rgba(60,40,30,0.28)', padding,
+              display: 'flex', flexDirection: 'column', gap: spacing, overflowY: 'auto', ...style,
+            }}
+          >
+            {children}
+          </div>
+        </div>
+      </Overlay>
+    )
+  }
   return (
     <Overlay>
       <div className="fade-in" onClick={onClose} style={{ position: 'absolute', inset: 0, background: scrim, zIndex: z }} />

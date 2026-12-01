@@ -4,6 +4,7 @@ import { Icon, type IconName } from '../icons'
 import { t } from '../strings'
 import { mediaUrl, upscaleThumb, type Folder, type FolderPreview, type Media } from '../lib/drive'
 import { useAuth } from '../lib/auth'
+import { useWide } from '../lib/layout'
 import { Avatar, BlossomLoader, CheckDot, Clamp, OneLine, PillChip, PmIconButton, SelectAllDot } from './pm'
 import { photoOf, tintOf, useGroups, useSelectedGroup, type PhotoMark } from '../store/groups'
 import type { Transfer } from '../store/album'
@@ -101,6 +102,15 @@ export function UploaderBadge({ media, size = 20 }: { media: Media; size?: numbe
 // region 사진 칸
 
 export const mediaGridGap = (cols: number) => (cols <= 2 ? 8 : cols === 3 ? 4 : 2)
+
+/**
+ * 실제로 그리는 사진 열 수. 설정의 열 수(2 · 3 · 4)는 휴대폰 기준이라, 웹(PC) 배치에서는 두 배(4 · 6 · 8열)로 그립니다.
+ * 타일 모서리 · 배지 크기는 설정의 열 수로 정해 휴대폰과 같은 느낌을 유지합니다.
+ */
+export const gridColumnsFor = (pref: number, wide: boolean) => (wide ? pref * 2 : pref)
+
+/** 웹 배치 사진 간격(휴대폰보다 조금 넉넉하게). */
+export const wideMediaGap = (pref: number) => (pref <= 2 ? 12 : pref === 3 ? 8 : 5)
 export const mediaTileRadius = (cols: number) => (cols <= 2 ? 14 : cols === 3 ? 8 : 4)
 
 export function formatDuration(ms?: number): string {
@@ -141,7 +151,7 @@ export function MediaTile({
   return (
     <div
       {...press}
-      className="press no-select"
+      className="press no-select hover-lift"
       role="button"
       aria-label={t('media_tile_001', media.name)}
       style={{ ['--press-scale' as string]: 0.95, position: 'relative', aspectRatio: '1', borderRadius: radius, overflow: 'hidden', background: C.MilkTeaSoft, touchAction: 'manipulation' }}
@@ -203,7 +213,7 @@ export function FolderAlbumCard({
   )
   return (
     <div {...press} className="press no-select" role="button" style={{ ['--press-scale' as string]: 0.96, touchAction: 'manipulation', minWidth: 0 }}>
-      <div style={{ position: 'relative', aspectRatio: '1', borderRadius: radius, overflow: 'hidden', background: tint.bg }}>
+      <div className="hover-lift" style={{ position: 'relative', aspectRatio: '1', borderRadius: radius, overflow: 'hidden', background: tint.bg }}>
         {covers.length >= 3 ? (
           <div style={{ position: 'absolute', inset: 0, display: 'flex', gap: 2, background: C.Cream }}>
             {cover(covers[0], { flex: 1.35 })}
@@ -284,8 +294,9 @@ export function AlbumHeader({ title, members, stats, uploaders, selected, onSele
   const avatar = shown.length > 2 ? 36 : 40
   const step = shown.length > 2 ? 20 : 26
   const slots = shown.length + (extra > 0 ? 1 : 0)
+  const wide = useWide()
   return (
-    <div style={{ padding: '14px 16px 16px 18px' }}>
+    <div style={{ padding: wide ? '22px 16px 20px 18px' : '14px 16px 16px 18px' }}>
       <div style={{ display: 'flex', alignItems: 'center' }}>
         {shown.length > 0 && (
           <div style={{ position: 'relative', width: avatar + step * (slots - 1), height: avatar, marginRight: 12, flex: 'none' }}>
@@ -309,13 +320,13 @@ export function AlbumHeader({ title, members, stats, uploaders, selected, onSele
           <div
             title={title}
             style={{
-              ...jua(22, 1.2), color: C.Cocoa, wordBreak: 'keep-all', overflowWrap: 'anywhere',
+              ...jua(wide ? 28 : 22, 1.2), color: C.Cocoa, wordBreak: 'keep-all', overflowWrap: 'anywhere',
               display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden',
             }}
           >
             {title}
           </div>
-          <OneLine text={stats ?? t('album_header_counting')} style={{ ...body(12.5, 1.3), color: C.CocoaHint, marginTop: 2 }} />
+          <OneLine text={stats ?? t('album_header_counting')} style={{ ...body(wide ? 14 : 12.5, 1.3), color: C.CocoaHint, marginTop: wide ? 4 : 2 }} />
         </div>
       </div>
       {uploaders.length > 0 && <MemberSegments uploaders={uploaders} selected={selected} onSelect={onSelect} />}
@@ -332,9 +343,15 @@ function MemberSegments({ uploaders, selected, onSelect }: { uploaders: Uploader
     return i >= 0 ? 1 + i : 100
   }
   const ordered = [...uploaders].sort((a, b) => order(a.key) - order(b.key))
-  const fill = ordered.length <= 3
+  // 웹 배치에서는 띠를 화면 끝까지 늘리지 않고 글자만큼만
+  const wide = useWide()
+  const fill = ordered.length <= 3 && !wide
   return (
-    <div className="scroll-x" aria-label={t('album_header_filter_desc')} style={{ marginTop: 14, borderRadius: 999, background: C.Oat, padding: 3, display: 'flex', gap: 2 }}>
+    <div
+      className="scroll-x"
+      aria-label={t('album_header_filter_desc')}
+      style={{ marginTop: wide ? 18 : 14, borderRadius: 999, background: C.Oat, padding: 3, display: wide ? 'inline-flex' : 'flex', maxWidth: '100%', gap: 2 }}
+    >
       <Segment label={t('space_filter_all_chip')} on={selected === null} fill={fill} onClick={() => onSelect(null)} />
       {ordered.map((u) => (
         <Segment key={u.key} label={u.key === me ? t('space_filter_me') : u.name} uploader={u} on={selected === u.key} fill={fill} onClick={() => onSelect(u.key)} />
@@ -388,6 +405,7 @@ export const isNew = (m: Media) => m.createdTime !== undefined && Date.now() - m
 
 /** 최근 올라온 추억(가로로 넘기는 카드). */
 export function HighlightsRow({ items, loading, onOpen }: { items: Media[]; loading: boolean; onOpen: (m: Media) => void }) {
+  const wide = useWide()
   if (!items.length && loading) {
     return (
       <div style={{ height: 120, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 10 }}>
@@ -403,6 +421,19 @@ export function HighlightsRow({ items, loading, onOpen }: { items: Media[]; load
       </div>
     )
   }
+  if (wide) {
+    // 웹 배치: 마우스로 옆으로 넘기기 어려우니, 한 줄에 들어가는 만큼만(첫 카드는 두 칸) 보여 줍니다. 넘치는 줄은 높이 0으로 숨김.
+    return (
+      <div
+        style={{
+          display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gridTemplateRows: '210px', gridAutoRows: 0,
+          columnGap: 12, rowGap: 0, height: 210, overflow: 'hidden', margin: '0 16px',
+        }}
+      >
+        {items.map((m, i) => <HighlightCard key={m.id} media={m} featured={i === 0} fill onClick={() => onOpen(m)} />)}
+      </div>
+    )
+  }
   return (
     <div className="scroll-x" style={{ display: 'flex', gap: 10, padding: '0 16px' }}>
       {items.map((m, i) => <HighlightCard key={m.id} media={m} featured={i === 0} onClick={() => onOpen(m)} />)}
@@ -410,17 +441,20 @@ export function HighlightsRow({ items, loading, onOpen }: { items: Media[]; load
   )
 }
 
-function HighlightCard({ media, featured, onClick }: { media: Media; featured: boolean; onClick: () => void }) {
+function HighlightCard({ media, featured, fill = false, onClick }: { media: Media; featured: boolean; fill?: boolean; onClick: () => void }) {
   const name = uploaderName(media)
   const kind = media.isVideo ? t('space_video') : t('space_photo')
   return (
     <div
       role="button"
-      className="press"
+      className="press hover-lift"
       onClick={onClick}
-      style={{ ['--press-scale' as string]: 0.96, position: 'relative', width: featured ? 236 : 132, height: 176, flex: 'none', borderRadius: 22, overflow: 'hidden', background: C.MilkTeaSoft, border: '1px solid #fff' }}
+      style={{
+        ['--press-scale' as string]: fill ? 0.98 : 0.96, position: 'relative', borderRadius: 22, overflow: 'hidden', background: C.MilkTeaSoft, border: '1px solid #fff',
+        ...(fill ? { gridColumn: featured ? 'span 2' : undefined, height: '100%', minWidth: 0 } : { width: featured ? 236 : 132, height: 176, flex: 'none' }),
+      }}
     >
-      <Thumb media={media} size={featured ? 600 : 400} />
+      <Thumb media={media} size={featured || fill ? 600 : 400} />
       <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(to bottom, transparent 45%, rgba(32,24,18,0.65))' }} />
       {isNew(media) && <span style={{ position: 'absolute', top: 8, left: 8, ...jua(10.5), color: '#fff', background: C.CoralPink, borderRadius: 999, padding: '2px 7px' }}>{t('space_new_badge')}</span>}
       {media.isVideo && <DurationChip ms={media.durationMs} small style={{ position: 'absolute', top: 7, right: 7 }} />}
@@ -452,8 +486,9 @@ function HighlightCard({ media, featured, onClick }: { media: Media; featured: b
 export function AlbumShortcutTiles({ placeCount, mapCover, onOpenMap, comments }: {
   placeCount: number; mapCover?: Media; onOpenMap: () => void; comments: { latest: string | null; count: number; cover?: Media; onOpen: () => void } | null
 }) {
+  const wide = useWide()
   return (
-    <div style={{ display: 'flex', gap: 10, height: 124, padding: '0 16px', marginBottom: 18 }}>
+    <div style={{ display: 'flex', gap: wide ? 12 : 10, height: wide ? 140 : 124, padding: '0 16px', marginBottom: wide ? 26 : 18 }}>
       <ShortcutTile
         title={t('space_map_view')}
         subtitle={placeCount > 0 ? t('album_tile_places', placeCount) : t('album_tile_places_empty')}
@@ -478,7 +513,7 @@ function ShortcutTile({ title, badge, subtitle, icon, iconTint, emptyBg, cover, 
   return (
     <div
       role="button"
-      className="press"
+      className="press hover-lift"
       onClick={onClick}
       style={{ ['--press-scale' as string]: 0.97, position: 'relative', flex: 1, minWidth: 0, borderRadius: 22, overflow: 'hidden', background: emptyBg, border: `1px solid ${onPhoto ? '#fff' : C.Biscuit}` }}
     >
@@ -725,11 +760,14 @@ export function SelectionBottomBar({ actions, enabled, bottom }: { actions: BarA
   const longest = Math.max(...actions.map((a) => a.label.length))
   const rowNeed = (longest * 15 + 18 + 6 + 14) * actions.length + 6 * (actions.length - 1) + 16
   const stacked = width > 0 && width < rowNeed
+  const wide = useWide()
   return (
     <div
       ref={ref}
       style={{
-        position: 'absolute', left: 12, right: 12, bottom: `calc(${bottom + 26}px + var(--safe-b))`, height: 64, borderRadius: 24, background: C.Cocoa,
+        position: 'absolute', bottom: `calc(${bottom + 26}px + var(--safe-b))`, height: 64,
+        // 웹 배치: 본문 가운데에 알맞은 폭으로
+        ...(wide ? { left: '50%', transform: 'translateX(-50%)', width: 'min(760px, calc(100% - 48px))' } : { left: 12, right: 12 }), borderRadius: 24, background: C.Cocoa,
         boxShadow: '0 8px 24px rgba(60,40,30,0.3)', padding: '0 8px', display: 'flex', alignItems: 'center', gap: 6, zIndex: 30,
       }}
     >
@@ -759,11 +797,12 @@ export function SelectionBottomBar({ actions, enabled, bottom }: { actions: BarA
 
 /** 추가 FAB(60px) + 펼침 메뉴(새 폴더 · 사진 추가). */
 export function AddFab({ expanded, bottom, onToggle, onNewFolder, onAddPhotos }: { expanded: boolean; bottom: number; onToggle: () => void; onNewFolder: () => void; onAddPhotos: () => void }) {
+  const right = useWide() ? 36 : 20
   return (
     <>
       {expanded && <div className="fade-in" onClick={onToggle} style={{ position: 'absolute', inset: 0, background: 'rgba(255,253,249,0.7)', zIndex: 35 }} />}
       {expanded && (
-        <div className="pop" style={{ position: 'absolute', right: 20, bottom: `calc(${bottom + 70}px + var(--safe-b))`, display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 10, zIndex: 36, transformOrigin: 'right bottom' }}>
+        <div className="pop" style={{ position: 'absolute', right, bottom: `calc(${bottom + 70}px + var(--safe-b))`, display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 10, zIndex: 36, transformOrigin: 'right bottom' }}>
           <FabMenuItem icon="FolderPlus" tint={C.FolderGold} label={t('gallery_view_model_016')} onClick={onNewFolder} />
           <FabMenuItem icon="PhotoAdd" tint="#E86C84" label={t('gallery_chrome_018')} onClick={onAddPhotos} />
         </div>
@@ -774,7 +813,7 @@ export function AddFab({ expanded, bottom, onToggle, onNewFolder, onAddPhotos }:
         aria-label={t('gallery_chrome_019')}
         onClick={onToggle}
         style={{
-          position: 'absolute', right: 20, bottom: `calc(${bottom}px + var(--safe-b))`, width: 60, height: 60, borderRadius: '50%', background: C.CoralPink, zIndex: 36,
+          position: 'absolute', right, bottom: `calc(${bottom}px + var(--safe-b))`, width: 60, height: 60, borderRadius: '50%', background: C.CoralPink, zIndex: 36,
           boxShadow: `0 5px 0 ${C.CoralPress}, 0 10px 22px rgba(232,108,132,0.3)`, display: 'flex', alignItems: 'center', justifyContent: 'center',
         }}
       >
@@ -802,10 +841,11 @@ function FabMenuItem({ icon, tint, label, onClick }: { icon: IconName; tint: str
 export function TransferCard({ progress, onCancel, bottom }: { progress: Transfer; onCancel: () => void; bottom: number }) {
   const verb = progress.kind === 'Save' ? t('transfer_service_002') : progress.kind === 'Move' ? t('transfer_service_003') : progress.kind === 'Copy' ? t('transfer_service_004') : t('transfer_service_005')
   const cur = Math.min(progress.done + 1, progress.total)
+  const wide = useWide()
   return (
     <div
       style={{
-        position: 'absolute', left: 14, right: 14, bottom: `calc(${bottom}px + var(--safe-b))`, zIndex: 40, borderRadius: 22, background: '#fff', border: `1px solid ${C.Biscuit}`,
+        position: 'absolute', ...(wide ? { right: 36, width: 420 } : { left: 14, right: 14 }), bottom: `calc(${bottom}px + var(--safe-b))`, zIndex: 40, borderRadius: 22, background: '#fff', border: `1px solid ${C.Biscuit}`,
         boxShadow: '0 8px 24px rgba(120,80,64,0.2)', padding: '12px 10px 12px 14px', display: 'flex', alignItems: 'center', gap: 12,
       }}
     >
@@ -877,6 +917,11 @@ export function SortMenu({ showFolderSort, showMediaSort, folderSort, mediaOrder
 
 export type Tab = 'Schedule' | 'Albums' | 'Settings'
 export const NAV_HEIGHT = 84
+
+/** 하단 탭이 차지하는 높이. 웹(PC) 배치는 하단 탭 대신 왼쪽 사이드바라 0. */
+export function useNavHeight(): number {
+  return useWide() ? 0 : NAV_HEIGHT
+}
 
 /** 하단 탭: 일정 · 앨범 · 설정. */
 export function BottomNav({ current, onTab, settingsDot }: { current: Tab | null; onTab: (t: Tab) => void; settingsDot: boolean }) {

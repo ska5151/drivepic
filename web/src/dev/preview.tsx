@@ -105,7 +105,7 @@ const click = (sel: string, i = 0) => (document.querySelectorAll(sel)[i] as HTML
 if (open) setTimeout(() => {
   if (open === 'picker') click('[aria-label="' + document.querySelector('[aria-label]')?.getAttribute('aria-label') + '"]')
   if (open === 'editor') click('button[aria-label]', 1)
-  if (open === 'viewer') click('.scroll-x [role="button"]')
+  if (open === 'viewer') click('.scroll-x [role="button"], .hover-lift[role="button"]')
   if (open === 'add') { click('button[aria-label="추가하기"]'); setTimeout(() => click('.pop button', 1), 200) }
   if (open === 'day') click('[data-day="' + today() + '"]')
 }, 700)
@@ -128,7 +128,7 @@ if (open === 'copy' || open === 'move') {
   setTimeout(() => clickText(open === 'copy' ? '복사' : '이동'), 1000)
   // 위치 시트(맨 위에 뜬 시트) 안의 앨범 줄만 누릅니다
   setTimeout(() => {
-    const sheets = document.querySelectorAll('.slide-up')
+    const sheets = document.querySelectorAll('.slide-up, .sheet-card')
     const row = [...(sheets[sheets.length - 1]?.querySelectorAll('[role="button"]') ?? [])].find((el) => el.textContent?.includes('우리 가족 앨범')) as HTMLElement | undefined
     row?.click()
   }, 1800)
@@ -138,6 +138,8 @@ if (open === 'copy' || open === 'move') {
 // ?w=360: 앱 폭을 좁혀 작은 휴대폰에서 글자가 잘리는지 봅니다(헤드리스 창은 약 500px 아래로 줄일 수 없음).
 const narrow = new URLSearchParams(location.search).get('w')
 if (narrow) {
+  // 좁힌 폭에서는 휴대폰 배치로 봅니다(창이 넓어도 웹 배치로 바뀌지 않게).
+  import('../lib/layout').then((m) => m.forceNarrow())
   const st = document.createElement('style')
   st.textContent = `.app-frame { max-width: ${Number(narrow)}px !important; }`
   document.head.appendChild(st)

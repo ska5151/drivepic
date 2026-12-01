@@ -8,9 +8,10 @@ import { BlossomLoader, ConfirmDialog, toast } from '../components/pm'
 import { GroupBar, GroupEmptyState, GroupNoticeCard, openGroupEditor } from '../components/GroupBar'
 import {
   AddFab, AlbumHeader, AlbumShortcutTiles, DateHeader, EmptyState, ErrorBlock, FolderAlbumCard, FolderSectionHeader, FolderSummaryCard, HighlightsRow,
-  LoadMoreFooter, LoadingBlock, MediaSectionHeader, MediaTile, MediaTypeChips, NAV_HEIGHT, NoCardsBox, SelectionBottomBar, SelectionTopBar, SmallPill,
-  SortMenu, SpacePathRow, SpaceSectionTitle, TransferCard, dateGroups, isNew, uploaderName,
+  LoadMoreFooter, LoadingBlock, MediaSectionHeader, MediaTile, MediaTypeChips, NoCardsBox, SelectionBottomBar, SelectionTopBar, SmallPill,
+  SortMenu, SpacePathRow, SpaceSectionTitle, TransferCard, dateGroups, gridColumnsFor, isNew, uploaderName, useNavHeight, wideMediaGap,
 } from '../components/gallery'
+import { CONTENT_MAX, useWide } from '../lib/layout'
 import {
   AddPhotosSheet, LocationPickerSheet, NewFolderSheet, RenameFolderDialog, RenameMediaDialog, ShareWithPersonDialog,
 } from '../components/gallerySheets'
@@ -209,12 +210,17 @@ export function AlbumTab({ active, dayFromSchedule, onBackToSchedule }: { active
   }
 
   const showFab = !anySel && !v.loading && !s.map && albumReady
-  const navH = NAV_HEIGHT
-  const overlayBottom = anySel ? navH + 100 : navH + 92
+  const wide = useWide()
+  const navH = useNavHeight()
+  const overlayBottom = wide ? (anySel ? 112 : 108) : anySel ? navH + 100 : navH + 92
+  // cols: 설정의 열 수(타일 모양 기준), drawCols: 실제로 그리는 열 수(웹 배치는 두 배)
   const cols = s.prefs.gridColumns
+  const drawCols = gridColumnsFor(cols, wide)
   const folderCols = Math.min(cols, 3)
-  const folderGap = folderCols === 2 ? 12 : 10
-  const mediaGap = cols <= 2 ? 8 : cols === 3 ? 4 : 2
+  const folderGap = wide ? 20 : folderCols === 2 ? 12 : 10
+  const mediaGap = wide ? wideMediaGap(cols) : cols <= 2 ? 8 : cols === 3 ? 4 : 2
+  // 웹 배치: 아주 넓은 화면에서도 본문이 너무 퍼지지 않게 가운데 정렬
+  const wrap: React.CSSProperties | undefined = wide ? { maxWidth: CONTENT_MAX, margin: '0 auto', padding: '10px 24px 0' } : undefined
 
   // 공간 홈 머리에 보여 줄 멤버(나 → 넣은 순서)
   const headerMembers = group ? [...group.members].sort((a, b) => (a.email === me ? -1 : b.email === me ? 1 : 0)).map((m) => ({ email: m.email, name: m.displayName })) : []
@@ -267,7 +273,12 @@ export function AlbumTab({ active, dayFromSchedule, onBackToSchedule }: { active
         )}
         {home && !v.folders.length && <NoCardsBox text={t('gallery_screen_059')} />}
         {v.folders.length > 0 && (
-          <div style={{ display: 'grid', gridTemplateColumns: `repeat(${folderCols}, minmax(0, 1fr))`, columnGap: folderGap, rowGap: folderGap + 6, padding: '0 16px' }}>
+          <div
+            style={{
+              display: 'grid', gridTemplateColumns: wide ? 'repeat(auto-fill, minmax(190px, 1fr))' : `repeat(${folderCols}, minmax(0, 1fr))`,
+              columnGap: folderGap, rowGap: folderGap + 6, padding: '0 16px',
+            }}
+          >
             {v.folders.map((f, i) => (
               <FolderAlbumCard
                 key={f.id}
@@ -277,7 +288,7 @@ export function AlbumTab({ active, dayFromSchedule, onBackToSchedule }: { active
                 selectionMode={s.folderSelectionMode}
                 selected={s.selectedFolders.includes(f.id)}
                 showBadge
-                compact={folderCols === 3}
+                compact={!wide && folderCols === 3}
                 onClick={() => A.openFolder(f)}
                 onLongPress={() => A.longPressFolder(f)}
               />
@@ -291,7 +302,7 @@ export function AlbumTab({ active, dayFromSchedule, onBackToSchedule }: { active
               count={v.media.length}
               orderLabel={s.prefs.mediaOrder === 'OldestFirst' ? t('gallery_screen_062') : t('gallery_screen_063')}
               selectLabel={s.selectionMode ? t('gallery_screen_064') : t('gallery_screen_065')}
-              columnsLabel={t('gallery_sheets_024', nextColumns(cols))}
+              columnsLabel={t('gallery_sheets_024', gridColumnsFor(nextColumns(cols), wide))}
               onOrder={() => setSortOpen(true)}
               onSelect={A.toggleSelectionMode}
               onColumns={() => A.setPrefs({ gridColumns: nextColumns(cols) })}
@@ -306,7 +317,7 @@ export function AlbumTab({ active, dayFromSchedule, onBackToSchedule }: { active
                   onSelectGroup={() => A.selectGroupOf(items)}
                   top={gi === 0 ? 0 : 18}
                 />
-                <div style={{ display: 'grid', gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gap: mediaGap, padding: '0 16px', marginBottom: mediaGap }}>
+                <div style={{ display: 'grid', gridTemplateColumns: `repeat(${drawCols}, minmax(0, 1fr))`, gap: mediaGap, padding: '0 16px', marginBottom: mediaGap }}>
                   {drawn.map((m) => (
                     <MediaTile
                       key={m.id}
@@ -348,7 +359,8 @@ export function AlbumTab({ active, dayFromSchedule, onBackToSchedule }: { active
       {!anySel && (home || !albumReady) && <GroupBar />}
 
       {!albumReady ? (
-        <div className="scroll" style={{ flex: 1 }}>
+        <div className="scroll" style={{ flex: 1, ...(wide ? { padding: '48px 24px 0' } : null) }}>
+          <div style={wide ? { maxWidth: 560, margin: '0 auto' } : undefined}>
           {!group ? (
             <GroupEmptyState />
           ) : !group.album ? (
@@ -368,6 +380,7 @@ export function AlbumTab({ active, dayFromSchedule, onBackToSchedule }: { active
               onAction={A.recheckAlbum}
             />
           )}
+          </div>
         </div>
       ) : s.map && !s.mapPlaceIds ? (
         <>
@@ -385,6 +398,7 @@ export function AlbumTab({ active, dayFromSchedule, onBackToSchedule }: { active
           onWheel={onWheel}
           style={{ flex: 1, paddingBottom: anySel ? 280 : 200 }}
         >
+          <div style={wrap}>
           {(pull > 0 || s.refreshing) && (
             <div style={{ height: s.refreshing ? 56 : pull, display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', transition: pull ? 'none' : 'height 200ms' }}>
               <div style={{ transform: `scale(${s.refreshing ? 0.8 : Math.min(1, pull / 60) * 0.8})`, opacity: s.refreshing ? 1 : Math.min(1, pull / 60) }}><BlossomLoader /></div>
@@ -445,6 +459,7 @@ export function AlbumTab({ active, dayFromSchedule, onBackToSchedule }: { active
             </>
           )}
           {content()}
+          </div>
         </div>
       )}
 
@@ -461,11 +476,11 @@ export function AlbumTab({ active, dayFromSchedule, onBackToSchedule }: { active
         />
       )}
 
-      {showFab && <AddFab expanded={fabOpen} bottom={navH + 16} onToggle={() => setFabOpen(!fabOpen)} onNewFolder={openFolderSheet} onAddPhotos={openAdd} />}
+      {showFab && <AddFab expanded={fabOpen} bottom={wide ? 32 : navH + 16} onToggle={() => setFabOpen(!fabOpen)} onNewFolder={openFolderSheet} onAddPhotos={openAdd} />}
 
       {s.selectionMode && (
         <SelectionBottomBar
-          bottom={navH - 26 + 10}
+          bottom={wide ? 0 : navH - 26 + 10}
           enabled={selMedia.length > 0}
           actions={[
             { icon: 'FolderMove', label: t('gallery_screen_010'), onClick: () => openLocation('MoveMedia', selMedia) },
@@ -478,7 +493,7 @@ export function AlbumTab({ active, dayFromSchedule, onBackToSchedule }: { active
       )}
       {s.folderSelectionMode && (
         <SelectionBottomBar
-          bottom={navH - 26 + 10}
+          bottom={wide ? 0 : navH - 26 + 10}
           enabled={selFolders.length > 0}
           actions={[
             { icon: 'Edit', label: t('gallery_screen_015'), disabled: selFolders.length !== 1 || caps?.canRename === false, onClick: () => (selFolders.length !== 1 ? toast(t('gallery_screen_016')) : setRenameFolder(selFolders[0])) },

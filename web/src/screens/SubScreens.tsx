@@ -5,6 +5,7 @@ import { t } from '../strings'
 import * as drive from '../lib/drive'
 import type { Media } from '../lib/drive'
 import { useBack } from '../lib/back'
+import { useWide } from '../lib/layout'
 import { BlossomLoader, CheckDot, Clamp, ConfirmDialog, DangerButton, OneLine, Overlay, PillChip, PmIconButton, toast, useLayer } from '../components/pm'
 import { DurationChip, Thumb } from '../components/gallery'
 import { nameOf, useGroups, type FeedComment } from '../store/groups'
@@ -14,9 +15,12 @@ import { formatSize } from './MediaViewer'
 function SubScreen({ title, desc, onBack, children }: { title: string; desc: string; onBack: () => void; children: React.ReactNode }) {
   useBack(true, onBack)
   const z = useLayer()
+  const wide = useWide()
   return (
     <Overlay>
       <div className="slide-left" style={{ position: 'absolute', inset: 0, zIndex: z, background: C.Cream, display: 'flex', flexDirection: 'column', paddingTop: 'var(--safe-t)' }}>
+        {/* 웹 배치: 머리 · 내용을 가운데 알맞은 폭(820px)으로 */}
+        <div style={{ position: 'relative', flex: 1, minHeight: 0, width: '100%', maxWidth: wide ? 820 : undefined, margin: '0 auto', display: 'flex', flexDirection: 'column', paddingTop: wide ? 16 : 0 }}>
         <div style={{ height: 62, padding: '0 14px 0 12px', display: 'flex', alignItems: 'center', gap: 10, flex: 'none' }}>
           <PmIconButton icon="Back" label={t('cleanup_screen_001')} onClick={onBack} />
           <div style={{ flex: 1, minWidth: 0 }}>
@@ -25,6 +29,7 @@ function SubScreen({ title, desc, onBack, children }: { title: string; desc: str
           </div>
         </div>
         {children}
+        </div>
       </div>
     </Overlay>
   )

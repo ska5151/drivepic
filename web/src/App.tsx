@@ -5,6 +5,8 @@ import { reconnect, restoreSession, useAuth } from './lib/auth'
 import { useBack } from './lib/back'
 import { BlossomLoader, LAYER_TOP, ToastHost } from './components/pm'
 import { BottomNav, NAV_HEIGHT, type Tab } from './components/gallery'
+import { SideNav } from './components/SideNav'
+import { SIDEBAR_WIDTH, useWide } from './lib/layout'
 import { GroupDialogs } from './components/GroupBar'
 import { AuthScreen } from './screens/AuthScreen'
 import { AlbumTab } from './screens/AlbumTab'
@@ -17,6 +19,7 @@ import { goToday, loadMonth } from './store/schedule'
 /** 앱 틀: 로그인 확인 → 로그인 화면 또는 하단 탭(일정 · 앨범 · 설정). */
 export function App() {
   const status = useAuth((a) => a.status)
+  const wide = useWide()
   useEffect(() => { restoreSession() }, [])
   useEffect(() => {
     if (status === 'signedIn') {
@@ -37,7 +40,7 @@ export function App() {
   return (
     <div id="frame" className="app-frame">
       {status === 'checking' ? <Splash /> : status === 'signedOut' ? <AuthScreen /> : <Main />}
-      <ToastHost bottom={status === 'signedIn' ? NAV_HEIGHT + 92 : 40} />
+      <ToastHost bottom={status === 'signedIn' && !wide ? NAV_HEIGHT + 92 : 40} />
     </div>
   )
 }
@@ -55,6 +58,7 @@ function Main() {
   const [tab, setTab] = useState<Tab>('Albums')
   const [dayFromSchedule, setDayFromSchedule] = useState(false)
   const [settingsKey, setSettingsKey] = useState(0)
+  const wide = useWide()
   const expired = useAuth((a) => a.expired)
   const needsNickname = useGroups((g) => g.loaded && !!g.me && !g.me.nickname)
   const albumHome = useAlbum((a) => a.crumbs.length <= 1 && !a.allMedia && !a.map)
@@ -91,21 +95,25 @@ function Main() {
 
   return (
     <>
-      <div style={{ position: 'absolute', inset: 0, visibility: tab === 'Albums' ? 'visible' : 'hidden' }}>
-        <AlbumTab active={tab === 'Albums'} dayFromSchedule={dayFromSchedule} onBackToSchedule={() => setTab('Schedule')} />
+      {/* 웹(PC) 배치: 왼쪽 사이드바 오른쪽이 본문. 휴대폰 배치: 화면 전체가 본문 + 하단 탭 */}
+      <div style={{ position: 'absolute', top: 0, bottom: 0, right: 0, left: wide ? SIDEBAR_WIDTH : 0 }}>
+        <div style={{ position: 'absolute', inset: 0, visibility: tab === 'Albums' ? 'visible' : 'hidden' }}>
+          <AlbumTab active={tab === 'Albums'} dayFromSchedule={dayFromSchedule} onBackToSchedule={() => setTab('Schedule')} />
+        </div>
+        {tab === 'Schedule' && (
+          <ScheduleTab
+            onOpenPhotos={useAlbum.getState().rootId ? (day) => { setDayFromSchedule(true); openDay(day); setTab('Albums') } : null}
+          />
+        )}
+        {tab === 'Settings' && <SettingsTab scrollKey={settingsKey} />}
       </div>
-      {tab === 'Schedule' && (
-        <ScheduleTab
-          onOpenPhotos={useAlbum.getState().rootId ? (day) => { setDayFromSchedule(true); openDay(day); setTab('Albums') } : null}
-        />
-      )}
-      {tab === 'Settings' && <SettingsTab scrollKey={settingsKey} />}
-      <BottomNav current={tab} onTab={onTab} settingsDot={needsNickname} />
+      {wide ? <SideNav current={tab} onTab={onTab} settingsDot={needsNickname} /> : <BottomNav current={tab} onTab={onTab} settingsDot={needsNickname} />}
       <GroupDialogs />
       {expired && (
         <div
           style={{
-            position: 'absolute', left: 12, right: 12, top: 'calc(10px + var(--safe-t))', zIndex: LAYER_TOP + 1, borderRadius: 18, background: C.WarnBg, border: `1px solid ${C.WarnBorder}`,
+            position: 'absolute', top: 'calc(10px + var(--safe-t))', zIndex: LAYER_TOP + 1,
+            ...(wide ? { left: `calc(50% + ${SIDEBAR_WIDTH / 2}px)`, transform: 'translateX(-50%)', width: 'min(560px, calc(100% - 320px))' } : { left: 12, right: 12 }), borderRadius: 18, background: C.WarnBg, border: `1px solid ${C.WarnBorder}`,
             boxShadow: '0 6px 20px rgba(0,0,0,0.12)', padding: '10px 8px 10px 14px', display: 'flex', alignItems: 'center', gap: 10,
           }}
         >

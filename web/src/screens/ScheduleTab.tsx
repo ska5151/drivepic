@@ -8,7 +8,8 @@ import { daysBetween, monthOf, today as todayKey, WEEKDAYS } from '../lib/dates'
 import { useBack } from '../lib/back'
 import { BlossomLoader, OneLine, PinkButton, PmIconButton } from '../components/pm'
 import { GROUP_BAR_HEIGHT, GroupBar, GroupEmptyState, openGroupEditor } from '../components/GroupBar'
-import { NAV_HEIGHT, Thumb } from '../components/gallery'
+import { Thumb, useNavHeight } from '../components/gallery'
+import { useWide } from '../lib/layout'
 import { isOwner, others, useGroups, useSelectedGroup } from '../store/groups'
 import * as S from '../store/schedule'
 import { layoutWeek, type Segment } from '../lib/scheduleLogic'
@@ -17,15 +18,19 @@ import type { Media } from '../lib/drive'
 import { EventEditorDialog, timeLabel } from './EventEditor'
 
 const HEADER_HEIGHT = 62
-const CELL_HEADER = 26
-const LANE = 16
-const LANE_GAP = 2
 const COMPACT_LANES = 2
 const COMPACT_DOTS = 4
 const OUTSIDE = 0.4
 const SHEET_HALF = 0.46
 const LEGEND_NAME_MAX = 6
 const PHOTO_PREVIEW = 12
+/** 웹 배치 오른쪽 그날 창 폭. */
+const DAY_PANEL_WIDTH = 380
+
+/** 달력 칸 크기 · 글자 크기. 웹(PC) 배치는 칸이 넓어 조금 크게 씁니다. */
+type Metrics = { header: number; lane: number; laneGap: number; text: number; num: number; circle: number; weekday: number; icon: number; dot: number }
+const SMALL: Metrics = { header: 26, lane: 16, laneGap: 2, text: 9.5, num: 12.5, circle: 22, weekday: 11.5, icon: 9, dot: 5 }
+const BIG: Metrics = { header: 36, lane: 21, laneGap: 3, text: 12, num: 14.5, circle: 28, weekday: 13, icon: 11, dot: 6 }
 
 type Level = 'Hidden' | 'Half' | 'Full'
 type Label = { text: string; kind: 'DayOff' | 'Birthday' | 'Observance' }
@@ -58,10 +63,12 @@ export function ScheduleTab({ onOpenPhotos }: { onOpenPhotos: ((day: string) => 
   const [level, setLevel] = useState<Level>('Hidden')
   const [editor, setEditor] = useState<{ date: string; event: CalendarEvent | null; repeat: Repeat; template?: EventDraft; key: number } | null>(null)
   const [dir, setDir] = useState(0)
+  const wide = useWide()
+  const navH = useNavHeight()
 
   const ready = !!group && !!group.calendar && st.access !== 'NeedsConsent'
   useEffect(() => { if (group?.calendar) S.loadMonth() }, [group?.calendar?.id])
-  useBack(ready && level !== 'Hidden', () => setLevel(level === 'Full' ? 'Half' : 'Hidden'))
+  useBack(ready && !wide && level !== 'Hidden', () => setLevel(level === 'Full' ? 'Half' : 'Hidden'))
 
   const days = S.gridDays(st.month)
   const people = [...(myProfile ? [{ name: myProfile.displayName, birthday: myProfile.birthday, email: myProfile.email }] : []), ...rest.map((m) => ({ name: m.displayName, birthday: m.birthday, email: m.email }))]
@@ -77,23 +84,43 @@ export function ScheduleTab({ onOpenPhotos }: { onOpenPhotos: ((day: string) => 
   useLayoutEffect(() => {
     const el = box.current
     if (!el) return
-    const ro = new ResizeObserver(() => setRoom(Math.max(0, el.clientHeight - NAV_HEIGHT - HEADER_HEIGHT - GROUP_BAR_HEIGHT)))
+    const ro = new ResizeObserver(() => setRoom(Math.max(0, el.clientHeight - navH - HEADER_HEIGHT - GROUP_BAR_HEIGHT)))
     ro.observe(el)
     return () => ro.disconnect()
-  }, [])
+  }, [navH])
   const halfPx = room * SHEET_HALF
   const fullPx = Math.max(0, room - 6)
   const [drag, setDrag] = useState<number | null>(null)
-  const target = !ready ? 0 : level === 'Hidden' ? 0 : level === 'Half' ? halfPx : fullPx
+  const target = !ready || wide ? 0 : level === 'Hidden' ? 0 : level === 'Half' ? halfPx : fullPx
   const sheetH = drag ?? target
   const lift = Math.min(sheetH, halfPx)
 
   const openDay = (d: string) => {
+    // 웹 배치: 그날 창이 늘 오른쪽에 있어 고르기만 합니다.
+    if (wide) return S.selectDay(d)
     if (d === st.selected && level !== 'Hidden') return setLevel('Hidden')
     if (d !== st.selected) S.selectDay(d)
     if (level === 'Hidden') setLevel('Half')
   }
   const changeMonth = (n: number) => { setDir(n); n > 0 ? S.nextMonth() : S.prevMonth() }
+  // 그날 시트(휴대폰) · 그날 창(웹)이 함께 쓰는 값
+  const dayProps = {
+    day: st.selected,
+    events: byDay.get(st.selected) ?? [],
+    holidays: st.holidays.get(st.selected) ?? [],
+    birthdays: birthdays.get(st.selected) ?? [],
+    photos: photos.get(st.selected) ?? [],
+    ownerLabel: (e: CalendarEvent) => {
+      const o = S.ownerOf(e, me, memberEmails)
+      if (o === 'Me') return t('schedule_owner_me')
+      if (o === 'Member') return rest.find((m) => m.email === e.creatorEmail?.toLowerCase())?.displayName.slice(0, LEGEND_NAME_MAX) ?? t('schedule_owner_other')
+      return t('schedule_owner_other')
+    },
+    tintOf,
+    onAdd: () => setEditor({ date: st.selected, event: null, repeat: 'None', key: Date.now() }),
+    onOpen: async (e: CalendarEvent) => setEditor({ date: st.selected, event: e, repeat: await S.repeatOf(e), key: Date.now() }),
+    onOpenPhotos: onOpenPhotos ? () => onOpenPhotos(st.selected) : null,
+  }
   const [ey, em] = st.month.split('-').map(Number)
 
   return (
@@ -101,11 +128,11 @@ export function ScheduleTab({ onOpenPhotos }: { onOpenPhotos: ((day: string) => 
       <GroupBar />
       {ready ? (
         <>
-          <div style={{ minHeight: HEADER_HEIGHT, padding: '4px 12px 4px 18px', display: 'flex', alignItems: 'center', gap: 4, flex: 'none' }}>
-            <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
+          <div style={{ minHeight: HEADER_HEIGHT, padding: wide ? '22px 28px 14px 32px' : '4px 12px 4px 18px', display: 'flex', alignItems: 'center', gap: wide ? 8 : 4, flex: 'none' }}>
+            <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: wide ? 6 : 2 }}>
               <div style={{ display: 'flex', alignItems: 'flex-end' }}>
-                <span style={{ ...jua(23, 1.1), color: C.Cocoa }}>{t('schedule_month', em)}</span>
-                <span style={{ ...jua(13, 1.1), color: C.CocoaHint, marginLeft: 6, marginBottom: 2 }}>{t('schedule_year', ey)}</span>
+                <span style={{ ...jua(wide ? 30 : 23, 1.1), color: C.Cocoa }}>{t('schedule_month', em)}</span>
+                <span style={{ ...jua(wide ? 15 : 13, 1.1), color: C.CocoaHint, marginLeft: 6, marginBottom: 2 }}>{t('schedule_year', ey)}</span>
                 {/* 불러오는 중: 범례 자리를 차지하지 않도록 월 제목 옆에 작게 */}
                 {st.loading && <div style={{ transform: 'scale(0.45)', transformOrigin: 'left center', width: 30, height: 14, marginLeft: 4, marginBottom: 4, display: 'flex', alignItems: 'center' }}><BlossomLoader /></div>}
               </div>
@@ -113,17 +140,35 @@ export function ScheduleTab({ onOpenPhotos }: { onOpenPhotos: ((day: string) => 
                 names={rest.map((m) => m.displayName)}
                 showOther={st.events.some((e) => S.ownerOf(e, me, memberEmails) === 'Other')}
                 showPhotos={[...photos.keys()].some((k) => monthOf(k) === st.month)}
+                big={wide}
               />
             </div>
-            <PmIconButton icon="ChevronRight" label={t('schedule_prev_month')} onClick={() => changeMonth(-1)} size={32} iconSize={15} background="transparent" style={{ transform: 'rotate(180deg)' }} />
-            <PmIconButton icon="ChevronRight" label={t('schedule_next_month')} onClick={() => changeMonth(1)} size={32} iconSize={15} background="transparent" />
-            <button type="button" className="press" onClick={() => { S.goToday(); if (level === 'Hidden') setLevel('Half') }} style={{ marginLeft: 2, borderRadius: 999, background: C.Oat, padding: '7px 11px', ...jua(12.5), color: C.CocoaDark }}>
+            <PmIconButton icon="ChevronRight" label={t('schedule_prev_month')} onClick={() => changeMonth(-1)} size={wide ? 40 : 32} iconSize={wide ? 18 : 15} background={wide ? C.Oat : 'transparent'} style={{ transform: 'rotate(180deg)' }} />
+            <PmIconButton icon="ChevronRight" label={t('schedule_next_month')} onClick={() => changeMonth(1)} size={wide ? 40 : 32} iconSize={wide ? 18 : 15} background={wide ? C.Oat : 'transparent'} />
+            <button
+              type="button"
+              className="press"
+              onClick={() => { S.goToday(); if (!wide && level === 'Hidden') setLevel('Half') }}
+              style={{ marginLeft: 2, borderRadius: 999, background: C.Oat, padding: wide ? '0 16px' : '7px 11px', height: wide ? 40 : undefined, ...jua(wide ? 14.5 : 12.5), color: C.CocoaDark }}
+            >
               {t('schedule_today')}
             </button>
-            <PmIconButton icon="Plus" label={t('schedule_add_title')} onClick={() => setEditor({ date: st.selected, event: null, repeat: 'None', key: Date.now() })} size={36} iconSize={16} background={C.CoralPink} tint="#fff" style={{ marginLeft: 4 }} />
+            {wide ? (
+              <button
+                type="button"
+                className="solid"
+                onClick={dayProps.onAdd}
+                style={{ marginLeft: 6, height: 42, borderRadius: 999, background: C.CoralPink, boxShadow: `0 3px 0 ${C.CoralPress}`, padding: '0 18px 0 14px', display: 'flex', alignItems: 'center', gap: 6 }}
+              >
+                <Icon name="Plus" size={16} color="#fff" />
+                <span style={{ ...jua(15), color: '#fff' }}>{t('schedule_add_title')}</span>
+              </button>
+            ) : (
+              <PmIconButton icon="Plus" label={t('schedule_add_title')} onClick={dayProps.onAdd} size={36} iconSize={16} background={C.CoralPink} tint="#fff" style={{ marginLeft: 4 }} />
+            )}
           </div>
           {st.loadError && st.loadError !== 'NeedsConsent' && (
-            <div style={{ margin: '2px 16px 6px', borderRadius: 14, background: C.WarnBg, border: `1px solid ${C.WarnBorder}`, padding: '6px 6px 6px 12px', display: 'flex', alignItems: 'center', gap: 8, flex: 'none' }}>
+            <div style={{ margin: wide ? '0 28px 12px 32px' : '2px 16px 6px', borderRadius: 14, background: C.WarnBg, border: `1px solid ${C.WarnBorder}`, padding: '6px 6px 6px 12px', display: 'flex', alignItems: 'center', gap: 8, flex: 'none' }}>
               <Icon name="Warn" size={16} color={C.WarnIcon} />
               <span style={{ ...body(12.5, 1.35), color: C.WarnText, flex: 1 }}>
                 {st.loadError === 'Forbidden' ? t('schedule_load_forbidden') : st.loadError === 'NotFound' ? t('schedule_load_not_found') : calendarErrorText(new CalendarException(st.loadError))}
@@ -131,30 +176,54 @@ export function ScheduleTab({ onOpenPhotos }: { onOpenPhotos: ((day: string) => 
               <button type="button" onClick={() => { if (!st.loading) S.loadMonth() }} style={{ ...jua(13), color: C.CoralText, padding: '6px 10px' }}>{st.loading ? t('schedule_retrying') : t('schedule_retry')}</button>
             </div>
           )}
-          <MonthCalendar
-            month={st.month}
-            dir={dir}
-            days={days}
-            selected={level !== 'Hidden' ? st.selected : null}
-            labels={labels}
-            photos={photos}
-            events={st.events}
-            tintOf={tintOf}
-            onDay={openDay}
-            onSwipe={changeMonth}
-            style={{ flex: 1, minHeight: 0, margin: `2px 8px ${NAV_HEIGHT + 8 + lift}px`, transition: drag === null ? 'margin-bottom 280ms cubic-bezier(0.2,0.9,0.3,1)' : 'none' }}
-          />
+          {wide ? (
+            // 웹 배치: 왼쪽 큰 달력 + 오른쪽 그날 창(늘 열려 있음)
+            <div style={{ flex: 1, minHeight: 0, display: 'flex', gap: 20, padding: '0 28px 28px 32px' }}>
+              <MonthCalendar
+                month={st.month}
+                dir={dir}
+                days={days}
+                selected={st.selected}
+                labels={labels}
+                photos={photos}
+                events={st.events}
+                tintOf={tintOf}
+                onDay={openDay}
+                onSwipe={changeMonth}
+                big
+                style={{ flex: 1, minWidth: 0 }}
+              />
+              <DayPanel {...dayProps} />
+            </div>
+          ) : (
+            <MonthCalendar
+              month={st.month}
+              dir={dir}
+              days={days}
+              selected={level !== 'Hidden' ? st.selected : null}
+              labels={labels}
+              photos={photos}
+              events={st.events}
+              tintOf={tintOf}
+              onDay={openDay}
+              onSwipe={changeMonth}
+              style={{ flex: 1, minHeight: 0, margin: `2px 8px ${navH + 8 + lift}px`, transition: drag === null ? 'margin-bottom 280ms cubic-bezier(0.2,0.9,0.3,1)' : 'none' }}
+            />
+          )}
         </>
       ) : (
         <>
-          <div style={{ height: HEADER_HEIGHT, padding: '0 14px 0 18px', display: 'flex', alignItems: 'center', gap: 10, flex: 'none' }}>
+          <div style={{ height: HEADER_HEIGHT, padding: wide ? '22px 28px 0 32px' : '0 14px 0 18px', display: 'flex', alignItems: 'center', gap: 10, flex: 'none' }}>
             <Icon name="Calendar" size={22} color={C.CoralPink} />
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ ...jua(20, 1.15), color: C.Cocoa }}>{t('nav_schedule')}</div>
               <OneLine text={group?.calendar?.name || t('schedule_desc')} style={{ ...body(11.5, 1.3), color: C.CocoaMuted }} />
             </div>
           </div>
-          <div className="scroll" style={{ flex: 1, padding: `4px 16px ${NAV_HEIGHT + 24}px`, display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div
+            className="scroll"
+            style={{ flex: 1, padding: wide ? '24px max(32px, calc((100% - 560px) / 2)) 40px' : `4px 16px ${navH + 24}px`, display: 'flex', flexDirection: 'column', gap: 14 }}
+          >
             {!group ? (
               <GroupEmptyState />
             ) : !group.calendar && isOwner(group, me) ? (
@@ -168,23 +237,13 @@ export function ScheduleTab({ onOpenPhotos }: { onOpenPhotos: ((day: string) => 
         </>
       )}
 
-      {ready && sheetH > 0.5 && (
+      {ready && !wide && sheetH > 0.5 && (
         <DaySheet
-          day={st.selected}
-          events={byDay.get(st.selected) ?? []}
-          holidays={st.holidays.get(st.selected) ?? []}
-          birthdays={birthdays.get(st.selected) ?? []}
-          photos={photos.get(st.selected) ?? []}
+          {...dayProps}
           expanded={level === 'Full'}
           height={sheetH}
+          bottom={navH}
           animate={drag === null}
-          ownerLabel={(e) => {
-            const o = S.ownerOf(e, me, memberEmails)
-            if (o === 'Me') return t('schedule_owner_me')
-            if (o === 'Member') return rest.find((m) => m.email === e.creatorEmail?.toLowerCase())?.displayName.slice(0, LEGEND_NAME_MAX) ?? t('schedule_owner_other')
-            return t('schedule_owner_other')
-          }}
-          tintOf={tintOf}
           onToggle={() => setLevel(level === 'Full' ? 'Half' : 'Full')}
           onDrag={(dy) => setDrag(Math.max(0, Math.min(fullPx, (drag ?? target) - dy)))}
           onDragEnd={(v) => {
@@ -196,9 +255,6 @@ export function ScheduleTab({ onOpenPhotos }: { onOpenPhotos: ((day: string) => 
             else setLevel(stops.reduce((a, b) => (Math.abs(b[1] - h) < Math.abs(a[1] - h) ? b : a))[0])
           }}
           onClose={() => setLevel('Hidden')}
-          onAdd={() => setEditor({ date: st.selected, event: null, repeat: 'None', key: Date.now() })}
-          onOpen={async (e) => setEditor({ date: st.selected, event: e, repeat: await S.repeatOf(e), key: Date.now() })}
-          onOpenPhotos={onOpenPhotos ? () => onOpenPhotos(st.selected) : null}
         />
       )}
 
@@ -220,15 +276,15 @@ export function ScheduleTab({ onOpenPhotos }: { onOpenPhotos: ((day: string) => 
   )
 }
 
-function Legend({ names, showOther, showPhotos }: { names: string[]; showOther: boolean; showPhotos: boolean }) {
+function Legend({ names, showOther, showPhotos, big = false }: { names: string[]; showOther: boolean; showPhotos: boolean; big?: boolean }) {
   const item = (color: string, label: string, square = false) => (
     <div key={label + color} style={{ display: 'flex', alignItems: 'center', flex: 'none' }}>
-      <span style={{ width: 7, height: 7, borderRadius: square ? 2 : '50%', background: color }} />
-      <span style={{ ...body(10.5, 1.2), color: C.CocoaMuted, marginLeft: 3, whiteSpace: 'nowrap' }}>{label}</span>
+      <span style={{ width: big ? 9 : 7, height: big ? 9 : 7, borderRadius: square ? 2 : '50%', background: color }} />
+      <span style={{ ...body(big ? 13 : 10.5, 1.2), color: C.CocoaMuted, marginLeft: big ? 5 : 3, whiteSpace: 'nowrap' }}>{label}</span>
     </div>
   )
   return (
-    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 8, rowGap: 1 }}>
+    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: big ? 14 : 8, rowGap: 1 }}>
       {item(EventMine.accent, t('schedule_owner_me'))}
       {names.map((n, i) => item(memberTint(i).accent, n.slice(0, LEGEND_NAME_MAX)))}
       {showOther && item(EventShared.accent, t('schedule_owner_other'))}
@@ -251,18 +307,19 @@ function NoticeCard({ title, desc, action, onAction }: { title: string; desc: st
 }
 
 /** 달력: 요일 머리 · 그 달의 주(4~6주가 높이를 나눠 가짐). 좌우로 밀면 달 이동. */
-function MonthCalendar({ month, dir, days, selected, labels, photos, events, tintOf, onDay, onSwipe, style }: {
+function MonthCalendar({ month, dir, days, selected, labels, photos, events, tintOf, onDay, onSwipe, big = false, style }: {
   month: string; dir: number; days: string[]; selected: string | null; labels: Map<string, Label[]>; photos: Map<string, Media[]>; events: CalendarEvent[]
-  tintOf: (e: CalendarEvent) => Tint; onDay: (d: string) => void; onSwipe: (n: number) => void; style: CSSProperties
+  tintOf: (e: CalendarEvent) => Tint; onDay: (d: string) => void; onSwipe: (n: number) => void; big?: boolean; style: CSSProperties
 }) {
+  const metrics = big ? BIG : SMALL
   const weeks: string[][] = []
   for (let i = 0; i < days.length; i += 7) weeks.push(days.slice(i, i + 7))
   const swipe = useRef<{ x: number; y: number } | null>(null)
   const today = todayKey()
   return (
-    <div style={{ borderRadius: 24, background: '#fff', border: `1px solid ${C.Biscuit}`, padding: '8px 4px', display: 'flex', flexDirection: 'column', gap: 4, overflow: 'hidden', ...style }}>
+    <div style={{ borderRadius: 24, background: '#fff', border: `1px solid ${C.Biscuit}`, padding: big ? '14px 8px 8px' : '8px 4px', display: 'flex', flexDirection: 'column', gap: big ? 8 : 4, overflow: 'hidden', ...style }}>
       <div style={{ display: 'flex', flex: 'none' }}>
-        {WEEKDAYS.map((w, i) => <div key={w} style={{ flex: 1, textAlign: 'center', ...body(11.5, undefined, true), color: weekdayColor(i, C.CocoaHint) }}>{w}</div>)}
+        {WEEKDAYS.map((w, i) => <div key={w} style={{ flex: 1, textAlign: 'center', ...body(metrics.weekday, undefined, true), color: weekdayColor(i, C.CocoaHint) }}>{w}</div>)}
       </div>
       <div
         onPointerDown={(e) => { swipe.current = { x: e.clientX, y: e.clientY } }}
@@ -291,6 +348,8 @@ function MonthCalendar({ month, dir, days, selected, labels, photos, events, tin
                   photos={photos}
                   tintOf={tintOf}
                   onDay={onDay}
+                  m={metrics}
+                  hover={big}
                 />
               </div>
             )
@@ -301,10 +360,11 @@ function MonthCalendar({ month, dir, days, selected, labels, photos, events, tin
   )
 }
 
-function WeekRow({ week, month, today, selected, segments, labels, photos, tintOf, onDay }: {
+function WeekRow({ week, month, today, selected, segments, labels, photos, tintOf, onDay, m, hover }: {
   week: string[]; month: string; today: string; selected: string | null; segments: Segment[]; labels: Map<string, Label[]>; photos: Map<string, Media[]>
-  tintOf: (e: CalendarEvent) => Tint; onDay: (d: string) => void
+  tintOf: (e: CalendarEvent) => Tint; onDay: (d: string) => void; m: Metrics; hover: boolean
 }) {
+  const { header: CELL_HEADER, lane: LANE, laneGap: LANE_GAP } = m
   // 주마다 남은 높이를 나눠 갖고(시트가 올라오면 함께 줄어듦), 내 크기를 재서 일정 줄 수를 정합니다.
   const ref = useRef<HTMLDivElement>(null)
   const [{ width, height }, setSize] = useState({ width: 0, height: 0 })
@@ -336,8 +396,8 @@ function WeekRow({ week, month, today, selected, segments, labels, photos, tintO
       if (!colors.length) continue
       overlays.push(
         <div key={'d' + col} style={{ position: 'absolute', left: cell * col, top: CELL_HEADER + 1, width: cell, display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 2, opacity: outside[col] ? OUTSIDE : 1 }}>
-          {colors.slice(0, COMPACT_DOTS).map((c, i) => <span key={i} style={{ width: 5, height: 5, borderRadius: '50%', background: c }} />)}
-          {colors.length > COMPACT_DOTS && <span style={{ ...body(9, 1, true), color: C.CocoaMuted }}>+</span>}
+          {colors.slice(0, COMPACT_DOTS).map((c, i) => <span key={i} style={{ width: m.dot, height: m.dot, borderRadius: '50%', background: c }} />)}
+          {colors.length > COMPACT_DOTS && <span style={{ ...body(m.text - 0.5, 1, true), color: C.CocoaMuted }}>+</span>}
         </div>,
       )
     }
@@ -347,8 +407,8 @@ function WeekRow({ week, month, today, selected, segments, labels, photos, tintO
       const color = l.kind === 'DayOff' ? C.HolidayRed : l.kind === 'Birthday' ? C.CoralText : C.CocoaHint
       overlays.push(
         <div key={`l${col}-${i}`} style={{ ...abs(col, i), display: 'flex', alignItems: 'center', gap: 1, opacity: outside[col] ? OUTSIDE : 1, overflow: 'hidden' }}>
-          {l.kind === 'Birthday' && <Icon name="Cake" size={9} color={color} />}
-          <span style={{ ...body(9.5, 1.2, l.kind !== 'Observance'), color, whiteSpace: 'nowrap' }}>{l.text}</span>
+          {l.kind === 'Birthday' && <Icon name="Cake" size={m.icon} color={color} />}
+          <span style={{ ...body(m.text, 1.2, l.kind !== 'Observance'), color, whiteSpace: 'nowrap' }}>{l.text}</span>
         </div>,
       )
     }))
@@ -361,7 +421,7 @@ function WeekRow({ week, month, today, selected, segments, labels, photos, tintO
         overlays.push(
           <div key={s.event.id + s.start} style={{ ...abs(s.start, s.lane), display: 'flex', alignItems: 'center', gap: 2, opacity: faded ? OUTSIDE : 1, overflow: 'hidden' }}>
             <span style={{ width: 3, height: LANE - 4, borderRadius: 999, background: tint.accent, flex: 'none' }} />
-            <span style={{ ...body(9.5, 1.2), color: C.Cocoa, whiteSpace: 'nowrap' }}>{title}</span>
+            <span style={{ ...body(m.text, 1.2), color: C.Cocoa, whiteSpace: 'nowrap' }}>{title}</span>
           </div>,
         )
         return
@@ -377,14 +437,14 @@ function WeekRow({ week, month, today, selected, segments, labels, photos, tintO
           }}
         >
           {!s.left && <span style={{ width: 2.5, height: '100%', background: tint.accent, flex: 'none' }} />}
-          <span style={{ ...body(9.5, 1.2, true), color: tint.fg, whiteSpace: 'nowrap', padding: '0 3px' }}>{title}</span>
+          <span style={{ ...body(m.text, 1.2, true), color: tint.fg, whiteSpace: 'nowrap', padding: hover ? '0 5px' : '0 3px' }}>{title}</span>
         </div>,
       )
     })
     if (overflow) {
       for (let col = 0; col < 7; col++) {
         const hidden = Math.max(0, dayLabels[col].length - shown) + segments.filter((s) => s.lane >= shown && col >= s.start && col <= s.end).length
-        if (hidden > 0) overlays.push(<div key={'o' + col} style={{ ...abs(col, shown, 1, 0), textAlign: 'center', ...body(9.5, undefined, true), color: C.CocoaMuted, opacity: outside[col] ? OUTSIDE : 1 }}>+{hidden}</div>)
+        if (hidden > 0) overlays.push(<div key={'o' + col} style={{ ...abs(col, shown, 1, 0), textAlign: 'center', ...body(m.text, undefined, true), color: C.CocoaMuted, opacity: outside[col] ? OUTSIDE : 1 }}>+{hidden}</div>)
       }
     }
   }
@@ -398,10 +458,20 @@ function WeekRow({ week, month, today, selected, segments, labels, photos, tintO
           const base = dayOff ? C.HolidayRed : weekdayColor(col, C.Cocoa)
           const count = photos.get(d)?.length ?? 0
           return (
-            <div key={d} data-day={d} role="button" onClick={() => onDay(d)} style={{ flex: 1, margin: 1, borderRadius: 10, background: on ? C.Oat : 'transparent', border: on ? `1px solid ${C.Pebble}` : '1px solid transparent', display: 'flex', justifyContent: 'center', cursor: 'pointer' }}>
-              <div style={{ position: 'relative', marginTop: 2, width: 22, height: 22 }}>
-                <div style={{ width: 22, height: 22, borderRadius: '50%', background: d === today ? C.CoralPink : 'transparent', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                  <span style={{ ...jua(12.5), color: d === today ? '#fff' : base, opacity: d === today ? 1 : outside[col] ? OUTSIDE : 1 }}>{Number(d.slice(8))}</span>
+            <div
+              key={d}
+              data-day={d}
+              role="button"
+              className={hover && !on ? 'hover-row' : undefined}
+              onClick={() => onDay(d)}
+              style={{
+                ['--hover-bg' as string]: C.Ivory, flex: 1, margin: 1, borderRadius: hover ? 12 : 10, background: on ? C.Oat : 'transparent',
+                border: on ? `1px solid ${C.Pebble}` : '1px solid transparent', display: 'flex', justifyContent: 'center', cursor: 'pointer',
+              }}
+            >
+              <div style={{ position: 'relative', marginTop: hover ? 3 : 2, width: m.circle, height: m.circle }}>
+                <div style={{ width: m.circle, height: m.circle, borderRadius: '50%', background: d === today ? C.CoralPink : 'transparent', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <span style={{ ...jua(m.num), color: d === today ? '#fff' : base, opacity: d === today ? 1 : outside[col] ? OUTSIDE : 1 }}>{Number(d.slice(8))}</span>
                 </div>
                 {count > 0 && (
                   <span style={{ position: 'absolute', right: -4, bottom: -1, width: 7, height: 7, borderRadius: 2, background: '#fff', padding: 1, opacity: outside[col] ? OUTSIDE : 1 }}>
@@ -447,8 +517,8 @@ function Linkified({ text }: { text: string }) {
 }
 
 /** 그날 시트: 손잡이(끌어 크기 바꾸기 · 눌러 펼치기/접기), 날짜 머리, 기념일 · 공휴일, 일정, 그날의 사진. */
-function DaySheet({ day, events, holidays, birthdays, photos, expanded, height, animate, ownerLabel, tintOf, onToggle, onDrag, onDragEnd, onClose, onAdd, onOpen, onOpenPhotos }: {
-  day: string; events: CalendarEvent[]; holidays: Holiday[]; birthdays: { title: string; days: number }[]; photos: Media[]; expanded: boolean; height: number; animate: boolean
+function DaySheet({ day, events, holidays, birthdays, photos, expanded, height, animate, ownerLabel, tintOf, onToggle, onDrag, onDragEnd, onClose, onAdd, onOpen, onOpenPhotos, bottom }: {
+  day: string; events: CalendarEvent[]; holidays: Holiday[]; birthdays: { title: string; days: number }[]; photos: Media[]; expanded: boolean; height: number; animate: boolean; bottom: number
   ownerLabel: (e: CalendarEvent) => string; tintOf: (e: CalendarEvent) => Tint; onToggle: () => void; onDrag: (dy: number) => void; onDragEnd: (velocity: number) => void
   onClose: () => void; onAdd: () => void; onOpen: (e: CalendarEvent) => void; onOpenPhotos: (() => void) | null
 }) {
@@ -460,7 +530,7 @@ function DaySheet({ day, events, holidays, birthdays, photos, expanded, height, 
   return (
     <div
       style={{
-        position: 'absolute', left: 0, right: 0, bottom: `calc(${NAV_HEIGHT}px + var(--safe-b))`, height, zIndex: 15, background: '#fff', border: `1px solid ${C.Biscuit}`,
+        position: 'absolute', left: 0, right: 0, bottom: `calc(${bottom}px + var(--safe-b))`, height, zIndex: 15, background: '#fff', border: `1px solid ${C.Biscuit}`,
         borderRadius: '28px 28px 0 0', boxShadow: '0 -6px 24px rgba(74,58,48,0.18)', display: 'flex', flexDirection: 'column', overflow: 'hidden',
         transition: animate ? 'height 280ms cubic-bezier(0.2,0.9,0.3,1)' : 'none',
       }}
@@ -500,72 +570,134 @@ function DaySheet({ day, events, holidays, birthdays, photos, expanded, height, 
         </div>
       </div>
       <div style={{ height: 1, background: C.Divider, flex: 'none' }} />
-      <div className="scroll" style={{ flex: 1, padding: '12px 16px 20px', display: 'flex', flexDirection: 'column', gap: 10 }}>
-        {birthdays.map((b) => <DayTag key={b.title} icon="Cake" text={b.title} trailing={S.dDayText(b.days)} background={C.CoralWash} color={C.CoralText} />)}
-        {holidays.map((h) => (
-          <DayTag key={h.name} icon="Calendar" text={h.name} trailing={h.dayOff ? t('schedule_holiday_off') : t('schedule_holiday_observance')} background={h.dayOff ? 'rgba(198,71,95,0.07)' : C.Oat} color={h.dayOff ? C.HolidayRed : C.CocoaMuted} />
-        ))}
-        {!events.length && <div style={{ ...body(13, 1.45), color: C.CocoaHint, padding: '6px 4px' }}>{t('schedule_day_empty_short')}</div>}
-        {events.map((e) => {
-          const tint = tintOf(e)
-          return (
-            <div key={e.id} role="button" className="press" onClick={() => onOpen(e)} style={{ ['--press-scale' as string]: 0.98, borderRadius: 18, background: '#fff', border: `1px solid ${C.Biscuit}`, padding: '12px 14px', display: 'flex', gap: 12, flex: 'none' }}>
-              <span style={{ marginTop: 2, width: 4, height: 40, borderRadius: 999, background: tint.accent, flex: 'none' }} />
-              <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <span style={{ ...body(15, 1.35, true), color: C.Cocoa, minWidth: 0, wordBreak: 'break-word' }}>{e.title || t('schedule_untitled')}</span>
-                  <span style={{ ...jua(11), color: tint.fg, background: tint.bg, borderRadius: 999, padding: '2px 7px', whiteSpace: 'nowrap', flex: 'none' }}>{ownerLabel(e)}</span>
-                </div>
-                <div style={{ ...body(12.5), color: C.CocoaMuted }}>{timeText(e)}</div>
-                {e.location && (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
-                    <Icon name="MapPin" size={13} color={C.CocoaHint} />
-                    <span style={{ ...body(12.5, 1.4), color: C.CocoaMuted }}>{e.location}</span>
-                  </div>
-                )}
-                {e.memo && (
-                  <div style={{ marginTop: 2, borderRadius: 12, background: 'rgba(255,233,237,0.5)', padding: '8px 10px', ...body(12.5, 1.45), color: C.Cocoa, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
-                    <Linkified text={e.memo} />
-                  </div>
-                )}
-                {e.seriesId && <div style={{ ...body(11.5), color: C.CocoaHint }}>{t('schedule_recurring')}</div>}
+      <DayContent events={events} holidays={holidays} birthdays={birthdays} photos={photos} ownerLabel={ownerLabel} tintOf={tintOf} onOpen={onOpen} onOpenPhotos={onOpenPhotos} />
+    </div>
+  )
+}
+
+/** 그날 내용(생일 · 공휴일 · 일정 · 그날의 사진). 휴대폰 시트와 웹 그날 창이 함께 씁니다. [grid] 면 사진을 격자로(마우스로 옆으로 넘기기 어려움). */
+function DayContent({ events, holidays, birthdays, photos, ownerLabel, tintOf, onOpen, onOpenPhotos, grid = false }: {
+  events: CalendarEvent[]; holidays: Holiday[]; birthdays: { title: string; days: number }[]; photos: Media[]
+  ownerLabel: (e: CalendarEvent) => string; tintOf: (e: CalendarEvent) => Tint; onOpen: (e: CalendarEvent) => void; onOpenPhotos: (() => void) | null; grid?: boolean
+}) {
+  const preview = grid ? PHOTO_PREVIEW - 1 : PHOTO_PREVIEW
+  return (
+    <div className="scroll" style={{ flex: 1, padding: grid ? '14px 16px 20px' : '12px 16px 20px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+      {birthdays.map((b) => <DayTag key={b.title} icon="Cake" text={b.title} trailing={S.dDayText(b.days)} background={C.CoralWash} color={C.CoralText} />)}
+      {holidays.map((h) => (
+        <DayTag key={h.name} icon="Calendar" text={h.name} trailing={h.dayOff ? t('schedule_holiday_off') : t('schedule_holiday_observance')} background={h.dayOff ? 'rgba(198,71,95,0.07)' : C.Oat} color={h.dayOff ? C.HolidayRed : C.CocoaMuted} />
+      ))}
+      {!events.length && <div style={{ ...body(13, 1.45), color: C.CocoaHint, padding: '6px 4px' }}>{t('schedule_day_empty_short')}</div>}
+      {events.map((e) => {
+        const tint = tintOf(e)
+        return (
+          <div key={e.id} role="button" className="press hover-row" onClick={() => onOpen(e)} style={{ ['--press-scale' as string]: 0.98, ['--hover-bg' as string]: C.Ivory, borderRadius: 18, background: '#fff', border: `1px solid ${C.Biscuit}`, padding: '12px 14px', display: 'flex', gap: 12, flex: 'none' }}>
+            <span style={{ marginTop: 2, width: 4, height: 40, borderRadius: 999, background: tint.accent, flex: 'none' }} />
+            <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <span style={{ ...body(15, 1.35, true), color: C.Cocoa, minWidth: 0, wordBreak: 'break-word' }}>{e.title || t('schedule_untitled')}</span>
+                <span style={{ ...jua(11), color: tint.fg, background: tint.bg, borderRadius: 999, padding: '2px 7px', whiteSpace: 'nowrap', flex: 'none' }}>{ownerLabel(e)}</span>
               </div>
-              <Icon name="Edit" size={16} color={C.CocoaHint} style={{ marginTop: 2 }} label={t('schedule_edit_title')} />
-            </div>
-          )
-        })}
-        {photos.length > 0 && (
-          <div style={{ paddingTop: 4, display: 'flex', flexDirection: 'column', gap: 8, flex: 'none' }}>
-            <div style={{ padding: '0 4px', display: 'flex', alignItems: 'center' }}>
-              <span style={{ width: 10, height: 10, borderRadius: 2.5, background: levelColor(Math.max(1, levelOf(photos.length))) }} />
-              <span style={{ ...jua(14), color: C.Cocoa, marginLeft: 6, flex: 1 }}>{t('schedule_sheet_photos', photos.length)}</span>
-              {onOpenPhotos && (
-                <button type="button" onClick={onOpenPhotos} style={{ display: 'flex', alignItems: 'center', padding: '4px 0' }}>
-                  <span style={{ ...jua(12.5), color: C.CoralText }}>{t('schedule_sheet_photos_all')}</span>
-                  <Icon name="ChevronRight" size={13} color={C.CoralText} />
-                </button>
-              )}
-            </div>
-            <div className="scroll-x" style={{ display: 'flex', gap: 8 }}>
-              {photos.slice(0, PHOTO_PREVIEW).map((m) => (
-                <div key={m.id} role="button" className="press" onClick={() => onOpenPhotos?.()} style={{ position: 'relative', width: 84, height: 84, borderRadius: 16, overflow: 'hidden', background: C.MilkTeaSoft, flex: 'none' }}>
-                  <Thumb media={m} size={300} />
-                  {m.isVideo && (
-                    <div style={{ position: 'absolute', left: '50%', top: '50%', transform: 'translate(-50%,-50%)', width: 22, height: 22, borderRadius: '50%', background: 'rgba(32,24,18,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                      <Icon name="Play" size={12} color="#fff" />
-                    </div>
-                  )}
-                </div>
-              ))}
-              {photos.length > PHOTO_PREVIEW && (
-                <div role="button" onClick={() => onOpenPhotos?.()} style={{ width: 84, height: 84, borderRadius: 16, background: C.Oat, display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none', ...jua(16), color: C.CocoaMuted }}>
-                  {t('schedule_sheet_photos_more', photos.length - PHOTO_PREVIEW)}
+              <div style={{ ...body(12.5), color: C.CocoaMuted }}>{timeText(e)}</div>
+              {e.location && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
+                  <Icon name="MapPin" size={13} color={C.CocoaHint} />
+                  <span style={{ ...body(12.5, 1.4), color: C.CocoaMuted }}>{e.location}</span>
                 </div>
               )}
+              {e.memo && (
+                <div style={{ marginTop: 2, borderRadius: 12, background: 'rgba(255,233,237,0.5)', padding: '8px 10px', ...body(12.5, 1.45), color: C.Cocoa, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+                  <Linkified text={e.memo} />
+                </div>
+              )}
+              {e.seriesId && <div style={{ ...body(11.5), color: C.CocoaHint }}>{t('schedule_recurring')}</div>}
             </div>
+            <Icon name="Edit" size={16} color={C.CocoaHint} style={{ marginTop: 2 }} label={t('schedule_edit_title')} />
           </div>
-        )}
+        )
+      })}
+      {photos.length > 0 && (
+        <div style={{ paddingTop: 4, display: 'flex', flexDirection: 'column', gap: 8, flex: 'none' }}>
+          <div style={{ padding: '0 4px', display: 'flex', alignItems: 'center' }}>
+            <span style={{ width: 10, height: 10, borderRadius: 2.5, background: levelColor(Math.max(1, levelOf(photos.length))) }} />
+            <span style={{ ...jua(14), color: C.Cocoa, marginLeft: 6, flex: 1 }}>{t('schedule_sheet_photos', photos.length)}</span>
+            {onOpenPhotos && (
+              <button type="button" onClick={onOpenPhotos} style={{ display: 'flex', alignItems: 'center', padding: '4px 0' }}>
+                <span style={{ ...jua(12.5), color: C.CoralText }}>{t('schedule_sheet_photos_all')}</span>
+                <Icon name="ChevronRight" size={13} color={C.CoralText} />
+              </button>
+            )}
+          </div>
+          <div
+            className={grid ? undefined : 'scroll-x'}
+            style={grid ? { display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 8 } : { display: 'flex', gap: 8 }}
+          >
+            {photos.slice(0, preview).map((m) => (
+              <div
+                key={m.id}
+                role="button"
+                className="press hover-lift"
+                onClick={() => onOpenPhotos?.()}
+                style={{ position: 'relative', borderRadius: grid ? 14 : 16, overflow: 'hidden', background: C.MilkTeaSoft, flex: 'none', ...(grid ? { aspectRatio: '1' } : { width: 84, height: 84 }) }}
+              >
+                <Thumb media={m} size={300} />
+                {m.isVideo && (
+                  <div style={{ position: 'absolute', left: '50%', top: '50%', transform: 'translate(-50%,-50%)', width: 22, height: 22, borderRadius: '50%', background: 'rgba(32,24,18,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <Icon name="Play" size={12} color="#fff" />
+                  </div>
+                )}
+              </div>
+            ))}
+            {photos.length > preview && (
+              <div
+                role="button"
+                onClick={() => onOpenPhotos?.()}
+                style={{
+                  borderRadius: grid ? 14 : 16, background: C.Oat, display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none', cursor: 'pointer',
+                  ...(grid ? { aspectRatio: '1' } : { width: 84, height: 84 }), ...jua(16), color: C.CocoaMuted,
+                }}
+              >
+                {t('schedule_sheet_photos_more', photos.length - preview)}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** 웹(PC) 배치 오른쪽 그날 창: 늘 열려 있고, 끌거나 닫지 않습니다. */
+function DayPanel({ day, onAdd, ...rest }: {
+  day: string; events: CalendarEvent[]; holidays: Holiday[]; birthdays: { title: string; days: number }[]; photos: Media[]
+  ownerLabel: (e: CalendarEvent) => string; tintOf: (e: CalendarEvent) => Tint; onAdd: () => void; onOpen: (e: CalendarEvent) => void; onOpenPhotos: (() => void) | null
+}) {
+  const today = todayKey()
+  const d = new Date(`${day}T00:00:00`)
+  const dayOff = rest.holidays.some((h) => h.dayOff)
+  const relative = day === today ? t('schedule_today') : S.dDayText(daysBetween(today, day))
+  return (
+    <div
+      style={{
+        width: DAY_PANEL_WIDTH, flex: 'none', borderRadius: 24, background: '#fff', border: `1px solid ${C.Biscuit}`,
+        display: 'flex', flexDirection: 'column', overflow: 'hidden',
+      }}
+    >
+      <div style={{ padding: '18px 16px 14px 20px', display: 'flex', alignItems: 'center', gap: 10, flex: 'none' }}>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ ...body(12, 1.3), color: C.CocoaHint }}>{t('web_schedule_day_title')}</div>
+          <div style={{ ...jua(21, 1.25), color: dayOff || d.getDay() === 0 ? C.HolidayRed : C.Cocoa }}>
+            {`${d.getMonth() + 1}월 ${d.getDate()}일 ${'일월화수목금토'[d.getDay()]}요일`}
+          </div>
+          <OneLine text={[relative, rest.holidays.find((h) => h.dayOff)?.name].filter(Boolean).join(' · ')} style={{ ...body(12.5, 1.3), color: C.CocoaMuted }} />
+        </div>
+        <button type="button" className="solid" onClick={onAdd} style={{ height: 38, borderRadius: 999, background: C.CoralPink, boxShadow: `0 3px 0 ${C.CoralPress}`, padding: '0 14px 0 12px', display: 'flex', alignItems: 'center', gap: 4, flex: 'none' }}>
+          <Icon name="Plus" size={14} color="#fff" />
+          <span style={{ ...jua(14), color: '#fff' }}>{t('schedule_add')}</span>
+        </button>
       </div>
+      <div style={{ height: 1, background: C.Divider, flex: 'none' }} />
+      <DayContent {...rest} grid />
     </div>
   )
 }

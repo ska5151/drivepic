@@ -16,6 +16,7 @@ import {
   GROUP_MAX_MEMBERS, GROUP_NAME_MAX, GroupRule, albumCandidates, calendarCandidates, deleteGroup, leaveGroup, saveGroup, type ResourceChoice,
 } from '../store/groupActions'
 import { hasCalendarScope, requestCalendarConsent } from '../lib/auth'
+import { useWide } from '../lib/layout'
 import { create } from 'zustand'
 
 /** 그룹 고르기 띠 높이. */
@@ -29,13 +30,15 @@ export const openGroupEditor = (g: Group | null) => useGroupUi.setState({ editor
 /**
  * 일정 · 앨범 탭 맨 위 그룹 고르기 띠: 고른 그룹의 멤버 프로필(겹침) · 이름 ▾ · 오른쪽 "+"(새 그룹).
  * 여기서 고른 그룹은 모든 탭이 함께 씁니다.
+ * 웹(PC) 배치에서는 탭 맨 위 대신 왼쪽 사이드바에 한 번만 둡니다([inSidebar]).
  */
-export function GroupBar() {
+export function GroupBar({ inSidebar = false }: { inSidebar?: boolean }) {
   const configured = useGroups((s) => s.configured)
   const group = useSelectedGroup()
-  if (!configured) return null
+  const wide = useWide()
+  if (!configured || wide !== inSidebar) return null
   return (
-    <div style={{ height: GROUP_BAR_HEIGHT, padding: '8px 12px 8px 14px', display: 'flex', alignItems: 'center', gap: 10, flex: 'none' }}>
+    <div style={{ height: inSidebar ? 52 : GROUP_BAR_HEIGHT, padding: inSidebar ? 0 : '8px 12px 8px 14px', display: 'flex', alignItems: 'center', gap: inSidebar ? 8 : 10, flex: 'none' }}>
       <button
         type="button"
         className="press"

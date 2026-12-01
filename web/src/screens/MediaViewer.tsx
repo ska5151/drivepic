@@ -169,6 +169,7 @@ export function MediaViewer({
             {index < items.length - 1 && <GlassButton icon="ChevronRight" label={t('media_viewer_002')} style={{ right: 10 }} onClick={next} />}
             <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', pointerEvents: 'none', paddingTop: 'var(--safe-t)', paddingBottom: 'var(--safe-b)' }}>
               <div
+                className="viewer-bar"
                 style={{
                   pointerEvents: 'auto', margin: '10px 12px 0', minHeight: 52, borderRadius: 999, background: C.PillGlass, border: '1px solid rgba(255,255,255,0.08)',
                   padding: '0 8px 0 6px', display: 'flex', alignItems: 'center', gap: 10,
@@ -386,6 +387,7 @@ function VideoStage({ media, fullscreen, radius, showControls, onEnded, onFullsc
       )}
       {showControls && (
         <div
+          className="viewer-controls"
           onPointerDown={(e) => e.stopPropagation()}
           style={{
             position: 'absolute', left: 12, right: 12, bottom: 'calc(36px + var(--safe-b))', height: 58, borderRadius: 999, background: 'rgba(48,41,36,0.78)',
@@ -477,7 +479,7 @@ function InfoPanel({ media, path, style }: { media: Media; path: string; style?:
     </div>
   )
   return (
-    <div style={{ position: 'absolute', left: 12, right: 12, pointerEvents: 'auto', borderRadius: 24, background: 'rgba(48,41,36,0.9)', border: '1px solid rgba(255,255,255,0.08)', padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: 9, ...style }}>
+    <div className="viewer-panel" style={{ position: 'absolute', left: 12, right: 12, pointerEvents: 'auto', borderRadius: 24, background: 'rgba(48,41,36,0.9)', border: '1px solid rgba(255,255,255,0.08)', padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: 9, ...style }}>
       {rows.map(row)}
       {name && (
         <div style={{ display: 'flex', gap: 16, alignItems: 'center' }}>
@@ -534,6 +536,7 @@ function CommentsPanel({ fileId, social, onClose, style }: { fileId: string; soc
   return (
     <div
       onPointerDown={(e) => e.stopPropagation()}
+      className="viewer-panel"
       style={{ position: 'absolute', left: 12, right: 12, pointerEvents: 'auto', borderRadius: 24, background: 'rgba(48,41,36,0.95)', border: '1px solid rgba(255,255,255,0.08)', padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: 10, ...style }}
     >
       <div style={{ display: 'flex', alignItems: 'center' }}>

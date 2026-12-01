@@ -7,7 +7,8 @@ import { config } from '../lib/config'
 import { accountInfo, type AccountInfo } from '../lib/drive'
 import { api } from '../lib/supabase'
 import { Avatar, CardDivider, Dialog, DialogButtons, DialogTitle, OneLine, OutlineButton, PinkButton, TextField, toast } from '../components/pm'
-import { NAV_HEIGHT } from '../components/gallery'
+import { gridColumnsFor, useNavHeight } from '../components/gallery'
+import { useWide } from '../lib/layout'
 import { DatePickerDialog } from '../components/pickers'
 import { photoOf, resetGroups, useGroups } from '../store/groups'
 import { NICK_MAX, NICK_MIN, NicknameRule, saveBirthday, saveNickname, uploadProfilePhoto } from '../store/groupActions'
@@ -24,6 +25,10 @@ export function SettingsTab({ scrollKey }: { scrollKey: number }) {
   const { me, configured, profileUploading } = useGroups()
   useGroups((g) => g.photoOverride)
   const columns = useAlbum((a) => a.prefs.gridColumns)
+  const wide = useWide()
+  const navH = useNavHeight()
+  // 웹 배치: 설정 칸을 가운데 알맞은 폭(720px)으로
+  const side = wide ? 'max(32px, calc((100% - 720px) / 2))' : null
   const [info, setInfo] = useState<AccountInfo | null>(null)
   const [cleanup, setCleanup] = useState(false)
   const file = useRef<HTMLInputElement>(null)
@@ -39,11 +44,11 @@ export function SettingsTab({ scrollKey }: { scrollKey: number }) {
 
   return (
     <div style={{ position: 'absolute', inset: 0, background: C.Cream, paddingTop: 'var(--safe-t)', display: 'flex', flexDirection: 'column' }}>
-      <div style={{ height: 56, padding: '0 14px 0 18px', display: 'flex', alignItems: 'center', gap: 10, flex: 'none' }}>
-        <Icon name="Settings" size={22} color={C.CoralPink} />
-        <span style={{ ...jua(20, 1.15), color: C.Cocoa }}>{t('nav_settings')}</span>
+      <div style={{ height: wide ? 84 : 56, padding: side ? `18px ${side} 0` : '0 14px 0 18px', display: 'flex', alignItems: 'center', gap: 10, flex: 'none' }}>
+        <Icon name="Settings" size={wide ? 26 : 22} color={C.CoralPink} />
+        <span style={{ ...jua(wide ? 26 : 20, 1.15), color: C.Cocoa }}>{t('nav_settings')}</span>
       </div>
-      <div ref={scroll} className="scroll" style={{ flex: 1, padding: `4px 18px ${NAV_HEIGHT + 24}px`, display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <div ref={scroll} className="scroll" style={{ flex: 1, padding: side ? `8px ${side} 48px` : `4px 18px ${navH + 24}px`, display: 'flex', flexDirection: 'column', gap: 12 }}>
         {/* 내 프로필 카드 */}
         <div style={{ borderRadius: 24, background: C.ButterSoft, border: `1px solid ${C.ButterBorder}`, padding: 16, display: 'flex', alignItems: 'center', gap: 14, flex: 'none' }}>
           <button
@@ -78,11 +83,11 @@ export function SettingsTab({ scrollKey }: { scrollKey: number }) {
 
         <SettingsTitle text={t('settings_section_view')} />
         <SettingsCard>
-          <SettingRow icon="Grid" title={t('gallery_sheets_023')} subtitle={t('settings_grid_hint')}>
+          <SettingRow icon="Grid" title={t('gallery_sheets_023')} subtitle={wide ? t('web_grid_hint_wide') : t('settings_grid_hint')}>
             <div style={{ borderRadius: 999, background: C.Oat, padding: 3, display: 'flex', gap: 2 }}>
               {[2, 3, 4].map((n) => (
                 <button key={n} type="button" onClick={() => setPrefs({ gridColumns: n })} style={{ height: 32, borderRadius: 999, background: columns === n ? C.CoralPink : 'transparent', padding: '0 13px', ...jua(13), color: columns === n ? '#fff' : C.MilkTeaText }}>
-                  {t('gallery_sheets_024', n)}
+                  {t('gallery_sheets_024', gridColumnsFor(n, wide))}
                 </button>
               ))}
             </div>
@@ -111,7 +116,7 @@ export function SettingsTab({ scrollKey }: { scrollKey: number }) {
             </div>
           </div>
           <CardDivider />
-          <div role="button" onClick={() => setCleanup(true)} style={{ background: warn ? C.WarnBg : 'transparent', padding: '14px 16px', display: 'flex', alignItems: 'center', gap: 12, cursor: 'pointer' }}>
+          <div role="button" className="hover-row" onClick={() => setCleanup(true)} style={{ background: warn ? C.WarnBg : 'transparent', padding: '14px 16px', display: 'flex', alignItems: 'center', gap: 12, cursor: 'pointer' }}>
             <IconTile icon="CloudWarn" warn={warn} />
             <div style={{ flex: 1 }}>
               <div style={{ ...body(15, undefined, true), color: warn ? C.WarnText : C.Cocoa }}>{t('cleanup_screen_002')}</div>
@@ -125,7 +130,7 @@ export function SettingsTab({ scrollKey }: { scrollKey: number }) {
 
         <SettingsTitle text={t('settings_section_account')} />
         <SettingsCard>
-          <div role="button" onClick={() => { resetGroups(); signOut(); setTimeout(() => location.reload(), 200) }} style={{ padding: '14px 16px', display: 'flex', alignItems: 'center', gap: 12, cursor: 'pointer' }}>
+          <div role="button" className="hover-row" onClick={() => { resetGroups(); signOut(); setTimeout(() => location.reload(), 200) }} style={{ padding: '14px 16px', display: 'flex', alignItems: 'center', gap: 12, cursor: 'pointer' }}>
             <IconTile icon="Logout" />
             <span style={{ ...body(15, undefined, true), color: C.Cocoa, flex: 1 }}>{t('gallery_sheets_032')}</span>
           </div>
@@ -176,7 +181,7 @@ function MyInfoSection() {
   const [nickOpen, setNickOpen] = useState(false)
   const [birthdayOpen, setBirthdayOpen] = useState(false)
   const row = (icon: IconName, title: string, subtitle: string, value: string, missing: boolean, onClick: () => void) => (
-    <div role="button" onClick={onClick} style={{ padding: '14px 16px', display: 'flex', alignItems: 'center', gap: 12, cursor: 'pointer' }}>
+    <div role="button" className="hover-row" onClick={onClick} style={{ padding: '14px 16px', display: 'flex', alignItems: 'center', gap: 12, cursor: 'pointer' }}>
       <IconTile icon={icon} />
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ ...body(15, undefined, true), color: C.Cocoa }}>{title}</div>

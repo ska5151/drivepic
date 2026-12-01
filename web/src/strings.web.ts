@@ -30,6 +30,15 @@ export const W = {
   web_transfer_cancelled: '취소했어요',
   web_group_edit_short: '수정',
   web_upload_skipped: '사진·동영상이 아닌 파일 %1$s개는 빼고 올려요',
+  // 웹(PC) 배치
+  web_side_group: '그룹',
+  web_side_menu: '메뉴',
+  web_auth_tagline: 'Google 드라이브 폴더를 그룹 앨범으로 함께 보고,\n그룹 일정도 한눈에 나눠요.',
+  web_auth_feature_album: '드라이브 폴더가 그대로 우리 앨범',
+  web_auth_feature_schedule: '그룹 캘린더로 함께 보는 일정',
+  web_auth_feature_social: '하트 · 댓글로 나누는 추억',
+  web_schedule_day_title: '이날',
+  web_grid_hint_wide: 'Ctrl 을 누른 채 마우스 휠로도 바꿀 수 있어요',
   // 웹에는 앱 잠금이 없어 "보기 · 보안" 대신
   settings_section_view: '보기',
 } as const
